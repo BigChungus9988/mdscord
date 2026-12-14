@@ -11,7 +11,7 @@ import imageio_ffmpeg
 from discord import app_commands
 from discord.ext import commands
 
-from . import ui
+from . import ui, voice
 from .cog import MusicCog
 from .config import Settings
 from .control import EXIT_OK, EXIT_RESTART, Control
@@ -120,6 +120,16 @@ class MusicBot(commands.Bot):
         self._remote_requests: set[asyncio.Task[None]] = set()
 
     async def setup_hook(self) -> None:
+        log.info(
+            "discord.py %s, davey %s, PyNaCl %s",
+            discord.__version__,
+            voice.library_version("davey"),
+            voice.library_version("PyNaCl"),
+        )
+        if problem := voice.dave_problem():
+            log.error("Voice: %s", problem)
+        if not self.settings.chat_messages:
+            log.info("Chat posts are off (CHAT_MESSAGES): the bot writes nothing in text chats")
         await self.tree.set_translator(CatalogTranslator())
         await self.add_cog(MusicCog(self))
         synced = await self.tree.sync()

@@ -194,5 +194,6 @@ class PlayerControls(discord.ui.View):
             t(
                 "⏹️ Music stopped, queue cleared. Requested by {mention}.",
                 mention=interaction.user.mention,
-            )
+            ),
+            ephemeral=not self.player.chat_messages,
         )

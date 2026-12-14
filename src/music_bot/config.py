@@ -39,6 +39,10 @@ class Settings(BaseSettings):
     start_on_open: bool = False
     # Media keys (play/pause, next, previous) control the music while it plays through here.
     media_keys: bool = True
+    # Post in Discord text chats: the "now playing" card, "added to the queue", "leaving" and
+    # the like. Off: the bot writes nothing there, and the answers to slash commands are seen
+    # only by the person who typed the command (Discord needs some answer to every command).
+    chat_messages: bool = False
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_dir: Path = Path("logs")
 

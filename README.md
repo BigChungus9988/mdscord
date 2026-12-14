@@ -7,7 +7,7 @@ server. YouTube works more reliably from a home IP address.
 - `/play` with a track name or a link: YouTube, SoundCloud, playlists, live streams and anything
   else [yt-dlp](https://github.com/yt-dlp/yt-dlp) supports.
 - Queue, previous and next, pause, repeat the track or the queue, shuffle, and buttons under the
-  "Now playing" message.
+  "Now playing" message (when chat posts are on, see below).
 - A window with a start button, so nobody needs the command line. From the window you can also
   paste a link or search for a song, see the cover and the progress of the current track, jump
   in it, change the volume, and reorder the queue by dragging.
@@ -223,7 +223,10 @@ them again there.
 | `/loop <mode>` | Repeat: off, the track or the queue |
 | `/leave` | Makes the bot leave the voice channel |
 
-Under the "Now playing" message there are Previous, Pause, Next and Stop buttons.
+By default the bot posts nothing in text chats: no "Now playing" message, no "added to the
+queue" or "leaving" lines, and only the person who typed a command sees its answer (Discord needs
+some answer to every command). To turn the chat posts back on, put `CHAT_MESSAGES=true` in `.env`.
+Then the bot posts the "Now playing" message with Previous, Pause, Next and Stop buttons.
 Music can only be controlled from the voice channel the bot is in (the Playback card in the window
 of the hosting computer is the exception). The bot leaves the channel by itself when the queue has
 been empty for a while or nobody is left in the channel; each of these can be turned off with its
@@ -267,6 +270,11 @@ folder (for the client exe: `%LOCALAPPDATA%\MusicBot\app\logs`, the **Logs** but
   logged in yet; look at the status above it and at `bot.log`.
 - **A download error on the first start of the client exe.** The repository must be public, with
   `pyproject.toml` at its root. Details are in `setup.log`.
+- **The bot shows as speaking (green ring), but nobody hears it.** Look at `bot.log`. The line
+  `voice: ... DAVE v1, encryption NOT ready` or `davey 0.2... does not work with discord.py`
+  means the voice encryption library doesn't fit discord.py: the code needs `davey` 0.1.x
+  (`uv.lock` has 0.1.7), and a code update installs it. If the line says `encryption ready`,
+  check in Discord that the bot isn't muted for you (right click the bot, User Volume).
 - **The bot doesn't join the voice channel, error 4017 in the log.** Discord changed its voice
   encryption requirements. Update the library: `uv sync -P discord-py`, commit `uv.lock`.
 

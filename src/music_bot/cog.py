@@ -66,6 +66,14 @@ class MusicCog(commands.Cog):
 
     # ----- helpers -----
 
+    @property
+    def _quiet(self) -> bool:
+        """Chat posts are off: only the person who typed a command sees its answer."""
+        return not self.bot.settings.chat_messages
+
+    async def _reply(self, interaction: discord.Interaction, content: str) -> None:
+        await ui.respond(interaction, content, ephemeral=self._quiet)
+
     @staticmethod
     def _member(interaction: discord.Interaction) -> discord.Member:
         if not isinstance(interaction.user, discord.Member):
@@ -176,7 +184,7 @@ class MusicCog(commands.Cog):
                 )
             )
 
-        await interaction.response.defer(thinking=True)
+        await interaction.response.defer(thinking=True, ephemeral=self._quiet)
         tracks = await self.bot.resolver.search(query, requester_id=member.id)
         player = await self._connect(guild, channel)
         if isinstance(interaction.channel, discord.abc.Messageable):
@@ -186,7 +194,7 @@ class MusicCog(commands.Cog):
         added = player.enqueue(tracks)
         if added == 0:
             raise MusicError(t("The queue is full. Listen to it or clear it with /stop."))
-        await ui.respond(
+        await self._reply(
             interaction,
             self._enqueued_text(tracks, added, started=started, queue_size=len(player.queue)),
         )
@@ -197,7 +205,7 @@ class MusicCog(commands.Cog):
         player = self._player(interaction)
         if not player.pause():
             raise MusicError(t(_NOTHING_PLAYING))
-        await ui.respond(interaction, t("⏸️ Paused. Resume: /resume"))
+        await self._reply(interaction, t("⏸️ Paused. Resume: /resume"))
         await player.refresh_now_playing()
 
     @app_commands.command(name="resume", description="Resume after a pause")
@@ -206,7 +214,7 @@ class MusicCog(commands.Cog):
         player = self._player(interaction)
         if not player.resume():
             raise MusicError(t("The music is not paused."))
-        await ui.respond(interaction, t("▶️ Resuming."))
+        await self._reply(interaction, t("▶️ Resuming."))
         await player.refresh_now_playing()
 
     @app_commands.command(name="skip", description="Skip the current track")
@@ -216,7 +224,7 @@ class MusicCog(commands.Cog):
         track = player.skip()
         if track is None:
             raise MusicError(t(_NOTHING_PLAYING))
-        await ui.respond(interaction, t("⏭️ Skipping **{value}**", value=ui.md(track.title)))
+        await self._reply(interaction, t("⏭️ Skipping **{value}**", value=ui.md(track.title)))
 
     @app_commands.command(name="previous", description="Play the previous track again")
     @app_commands.guild_only()
@@ -225,14 +233,14 @@ class MusicCog(commands.Cog):
         track = player.previous()
         if track is None:
             raise MusicError(t(_NO_PREVIOUS))
-        await ui.respond(interaction, t("⏮️ Back to **{value}**", value=ui.md(track.title)))
+        await self._reply(interaction, t("⏮️ Back to **{value}**", value=ui.md(track.title)))
 
     @app_commands.command(name="stop", description="Stop the music and clear the queue")
     @app_commands.guild_only()
     async def stop(self, interaction: discord.Interaction) -> None:
         player = self._player(interaction)
         player.stop()
-        await ui.respond(interaction, t("⏹️ Music stopped, queue cleared."))
+        await self._reply(interaction, t("⏹️ Music stopped, queue cleared."))
 
     @app_commands.command(name="queue", description="Show the queue")
     @app_commands.describe(page="Page number")
@@ -241,7 +249,9 @@ class MusicCog(commands.Cog):
         self, interaction: discord.Interaction, page: app_commands.Range[int, 1, 1000] = 1
     ) -> None:
         player = self._player(interaction, listener=False)
-        await interaction.response.send_message(embed=ui.queue_embed(player, page))
+        await interaction.response.send_message(
+            embed=ui.queue_embed(player, page), ephemeral=self._quiet
+        )
 
     @app_commands.command(name="nowplaying", description="What is playing now")
     @app_commands.guild_only()
@@ -249,7 +259,9 @@ class MusicCog(commands.Cog):
         player = self._player(interaction, listener=False)
         if player.current is None:
             raise MusicError(t(_NOTHING_PLAYING))
-        await interaction.response.send_message(embed=ui.now_playing_embed(player, player.current))
+        await interaction.response.send_message(
+            embed=ui.now_playing_embed(player, player.current), ephemeral=self._quiet
+        )
 
     @app_commands.command(name="shuffle", description="Shuffle the queue")
     @app_commands.guild_only()
@@ -258,7 +270,7 @@ class MusicCog(commands.Cog):
         if len(player.queue) < 2:
             raise MusicError(t("Too few tracks in the queue to shuffle."))
         player.queue.shuffle()
-        await ui.respond(interaction, t("🔀 Queue shuffled."))
+        await self._reply(interaction, t("🔀 Queue shuffled."))
 
     @app_commands.command(name="remove", description="Remove a track from the queue")
     @app_commands.describe(position="Track number in /queue")
@@ -273,7 +285,7 @@ class MusicCog(commands.Cog):
             raise MusicError(
                 t("There is no track number {position} in the queue.", position=position)
             ) from None
-        await ui.respond(
+        await self._reply(
             interaction, t("🗑️ Removed from the queue: **{value}**", value=ui.md(track.title))
         )
 
@@ -296,14 +308,14 @@ class MusicCog(commands.Cog):
     async def loop(self, interaction: discord.Interaction, mode: app_commands.Choice[str]) -> None:
         player = self._player(interaction)
         player.loop_mode = LoopMode(mode.value)
-        await ui.respond(interaction, t("🔁 Repeat: {label}", label=player.loop_mode.label))
+        await self._reply(interaction, t("🔁 Repeat: {label}", label=player.loop_mode.label))
         await player.refresh_now_playing()
 
     @app_commands.command(name="leave", description="Make the bot leave the voice channel")
     @app_commands.guild_only()
     async def leave(self, interaction: discord.Interaction) -> None:
         player = self._player(interaction)
-        await ui.respond(interaction, t("👋 The bot is leaving the voice channel."))
+        await self._reply(interaction, t("👋 The bot is leaving the voice channel."))
         await player.close()
 
     # ----- requests from the window on this computer -----

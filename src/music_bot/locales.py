@@ -2230,4 +2230,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "Хвилинку: попередній трек ще додається.",
         "ru": "Минутку: предыдущий трек ещё добавляется.",
     },
+    "davey {davey} does not work with discord.py {discord}: the bot would show as speaking, but nobody would hear it. Update the bot so it installs davey 0.1.": {
+        "uk": "davey {davey} не працює з discord.py {discord}: бот світитиметься, ніби говорить, але його ніхто не почує. Оновіть бота, щоб він встановив davey 0.1.",
+        "ru": "davey {davey} не работает с discord.py {discord}: бот будет светиться, будто говорит, но его никто не услышит. Обновите бота, чтобы он установил davey 0.1.",
+    },
 }

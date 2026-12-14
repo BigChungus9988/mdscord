@@ -3,9 +3,14 @@ name = "music-bot"
 version = "0.1.0"
 description = "Discord music bot: plays music from YouTube and other sites in voice channels"
 readme = "README.md"
-requires-python = ">=3.14"
+# Python 3.14 exactly: the copy on GitHub may lack .python-version (uploads through the website
+# leave out files that start with a dot), and uv would then pick the newest Python.
+requires-python = ">=3.14,<3.15"
 dependencies = [
     "discord-py[voice]>=2.7.1",
+    # davey 0.2 changed when the voice encryption (DAVE) key takes effect, and discord.py 2.7.1
+    # does not do the new step: the bot then shows as speaking, but nobody hears it.
+    "davey>=0.1.7,<0.2",
     "imageio-ffmpeg>=0.8.1",
     "pydantic-settings>=2.16",
     "pyside6-essentials>=6.12",

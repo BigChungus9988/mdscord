@@ -14,6 +14,7 @@ from typing import IO, cast
 import discord
 
 from . import ui
+from . import voice as voice_check
 from .config import Settings
 from .errors import TrackError
 from .i18n import t
@@ -31,6 +32,8 @@ EARLY_FAILURE_SECONDS = 12.0
 RETRY_SAME_URL_DELAY = 3.0
 # How long to wait for discord.py to restore a dropped voice connection.
 VOICE_RECONNECT_WAIT = 15.0
+# How long to wait for the voice encryption (DAVE) key after joining before playing anyway.
+DAVE_READY_WAIT = 5.0
 # Tell the chat why nothing plays when YouTube makes us wait this long or longer.
 ANNOUNCE_WAIT_SECONDS = 5.0
 # Without these FFmpeg drops long streams on the first network hiccup. Retrying on 403 gets
@@ -148,6 +151,11 @@ class GuildPlayer:
     def is_busy(self) -> bool:
         """Something is playing or waiting in the queue."""
         return self.current is not None or len(self.queue) > 0
+
+    @property
+    def chat_messages(self) -> bool:
+        """The bot may post in text chats (see Settings.chat_messages)."""
+        return self._settings.chat_messages
 
     @property
     def host_name(self) -> str:
@@ -467,6 +475,9 @@ class GuildPlayer:
         self, track: Track, stream: StreamInfo, offset: float = 0.0
     ) -> Exception | None:
         """Play one stream to the end and return the playback error, if any."""
+        await self._wait_for_encryption()
+        if self._skip_requested or self._stop_requested or self._previous_requested:
+            return None
         try:
             source = build_audio_source(stream, self._ffmpeg, offset=offset, volume=self.volume)
         except discord.ClientException as e:  # e.g. the ffmpeg executable is missing
@@ -494,6 +505,25 @@ class GuildPlayer:
         self._schedule_prefetch()
         await finished.wait()
         return errors[0] if errors else None
+
+    async def _wait_for_encryption(self) -> None:
+        """Right after joining, Discord and the bot agree on the DAVE key; sound sent before
+        that is thrown away by the listeners' apps, so give it a moment."""
+        if not voice_check.dave_ready(self.voice):
+            with contextlib.suppress(TimeoutError, _InterruptedError):
+                async with asyncio.timeout(DAVE_READY_WAIT):
+                    while not voice_check.dave_ready(self.voice):
+                        await self._unless_interrupted(asyncio.sleep(0.2))
+        line = voice_check.describe(self.voice)
+        if voice_check.dave_ready(self.voice):
+            log.info("Guild %s: %s", self.guild.id, line)
+        else:
+            log.warning(
+                "Guild %s: %s. Listeners will hear nothing until it is: see the voice check "
+                "in the self-check.",
+                self.guild.id,
+                line,
+            )
 
     def _repeats(self, track: Track, *, failed: bool) -> bool:
         """The track plays again right away (loop: track)."""
@@ -539,6 +569,9 @@ class GuildPlayer:
         await self._announce(text)
 
     async def _announce(self, text: str) -> None:
+        if not self._settings.chat_messages:
+            log.info("Guild %s: %s", self.guild.id, text)  # chat posts are off: the log only
+            return
         if self.text_channel is None:
             return
         try:
@@ -547,7 +580,7 @@ class GuildPlayer:
             log.warning("Guild %s: cannot send a message: %s", self.guild.id, e)
 
     async def _send_now_playing(self, track: Track) -> None:
-        if self.text_channel is None:
+        if self.text_channel is None or not self._settings.chat_messages:
             return
         view = ui.PlayerControls(self)
         try:

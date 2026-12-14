@@ -80,6 +80,10 @@ def check_voice() -> CheckResult:
         return CheckResult(
             name, "fail", t("libraries not installed: {value}", value=", ".join(missing))
         )
+    from .voice import dave_problem
+
+    if problem := dave_problem():
+        return CheckResult(name, "fail", problem)
     return CheckResult(name, "ok", t("voice encryption (DAVE) is supported"))
 
 
