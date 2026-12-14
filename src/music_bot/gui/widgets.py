@@ -1,0 +1,327 @@
+"""Small building blocks of the control window."""
+
+from collections.abc import Callable
+from typing import Literal
+
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent, QPixmap
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import i18n
+from . import theme
+
+ResultState = Literal["ok", "error", "warn", "busy", ""]
+
+
+def restyle(widget: QWidget) -> None:
+    """Re-apply the style sheet after a dynamic property has changed."""
+    widget.style().unpolish(widget)
+    widget.style().polish(widget)
+
+
+def label(text: str = "", *, role: str | None = None, wrap: bool = True) -> QLabel:
+    widget = QLabel(text)
+    widget.setWordWrap(wrap)
+    if role:
+        widget.setProperty("role", role)
+    return widget
+
+
+def button(text: str, *, kind: str | None = None) -> QPushButton:
+    widget = QPushButton(text)
+    widget.setCursor(Qt.CursorShape.PointingHandCursor)
+    if kind:
+        widget.setProperty("kind", kind)
+    return widget
+
+
+class StatusDot(QWidget):
+    """A small colored circle that shows the state of the bot at a glance."""
+
+    def __init__(self, size: int = 16) -> None:
+        super().__init__()
+        self.setFixedSize(size, size)
+        self._color = QColor(theme.GRAY)
+
+    def set_color(self, color: str) -> None:
+        self._color = QColor(color)
+        self.update()
+
+    def color(self) -> str:
+        return self._color.name()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(self._color)
+        painter.drawEllipse(self.rect().adjusted(1, 1, -1, -1))
+        painter.end()
+
+
+class ResultLabel(QLabel):
+    """A line of feedback under a form: green when it worked, red when it did not."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setWordWrap(True)
+        self.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.hide()
+
+    def show_result(self, state: ResultState, text: str) -> None:
+        self.setProperty("state", state)
+        restyle(self)
+        self.setText(text)
+        self.setVisible(bool(text))
+
+
+class Card(QFrame):
+    """A rounded panel with an optional title."""
+
+    def __init__(self, title: str | None = None) -> None:
+        super().__init__()
+        self.setObjectName("card")
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(20, 18, 20, 18)
+        self.body.setSpacing(12)
+        if title:
+            self.body.addWidget(label(title, role="cardTitle"))
+
+
+class _PageContent(QWidget):
+    """Tells its page whenever something inside changes size."""
+
+    def __init__(self, on_layout_change: Callable[[], None]) -> None:
+        super().__init__()
+        self._on_layout_change = on_layout_change
+
+    def event(self, event: QEvent) -> bool:
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest:
+            self._on_layout_change()
+        return handled
+
+
+class Page(QScrollArea):
+    """A scrollable page with a title; cards are added to `body`."""
+
+    def __init__(self, title: str) -> None:
+        super().__init__()
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._content = _PageContent(self._fit_height)
+        self._content.setObjectName("page")
+        self.body = QVBoxLayout(self._content)
+        # Qt sizes wrapped labels as if they were narrow, so on its own the page would ask
+        # for more height than it uses and show a scroll bar over empty space. The real
+        # height for the current width is set in _fit_height instead.
+        self.body.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
+        self.body.setContentsMargins(28, 24, 28, 24)
+        self.body.setSpacing(16)
+        self.body.addWidget(label(title, role="title"))
+        self.setWidget(self._content)
+        self.viewport().installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.viewport() and event.type() == QEvent.Type.Resize:
+            self._fit_height()
+        return super().eventFilter(watched, event)
+
+    def _fit_height(self) -> None:
+        width = self.viewport().width()
+        if self.body.hasHeightForWidth():
+            needed = self.body.totalHeightForWidth(width)
+        else:
+            needed = self.body.totalMinimumSize().height()
+        if self._content.minimumHeight() != needed:
+            self._content.setMinimumHeight(needed)
+
+
+class LanguageSwitch(QWidget):
+    """EN / UA / RU buttons; `changed` carries the language code that was picked."""
+
+    changed = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        self._group = QButtonGroup(self)
+        self._group.setExclusive(True)
+        self._buttons: dict[str, QPushButton] = {}
+        for code, title in i18n.LANGUAGES.items():
+            choice = button(title, kind="lang")
+            choice.setCheckable(True)
+            choice.setChecked(code == i18n.language())
+            choice.clicked.connect(lambda _checked=False, c=code: self._pick(c))
+            self._group.addButton(choice)
+            self._buttons[code] = choice
+            row.addWidget(choice)
+        row.addStretch(1)
+
+    def button_for(self, code: str) -> QPushButton:
+        return self._buttons[code]
+
+    def _pick(self, code: str) -> None:
+        if code != i18n.language():
+            self.changed.emit(code)
+
+
+class LookPicker(QWidget):
+    """The skin, then dark, light or as in Windows and the accent color (for the standard skin).
+
+    `changed` carries (mode, accent) and `skin_changed` the skin's name.
+    """
+
+    changed = Signal(str, str)
+    skin_changed = Signal(str)
+
+    def __init__(self) -> None:
+        super().__init__()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(10)
+
+        column.addWidget(label(i18n.t("Skin"), role="subtitle"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(4)
+        grid.setVerticalSpacing(4)
+        self._skins = QButtonGroup(self)
+        self.skin_buttons: dict[str, QPushButton] = {}
+        for index, name in enumerate(theme.skins.SKINS):
+            choice = button(i18n.t(SKIN_TITLES[name]), kind="lang")
+            choice.setCheckable(True)
+            choice.clicked.connect(lambda _checked=False, n=name: self._pick_skin(n))
+            self._skins.addButton(choice)
+            self.skin_buttons[name] = choice
+            grid.addWidget(choice, index // 4, index % 4)
+        column.addLayout(grid)
+
+        skin = theme.current_skin()
+        self.colors_note = label(
+            i18n.t("Dark or light and the accent color go with the standard skin."), role="muted"
+        )
+        self.colors_note.setVisible(skin is not None)
+        column.addWidget(self.colors_note)
+
+        modes = QHBoxLayout()
+        modes.setSpacing(2)
+        self._modes = QButtonGroup(self)
+        self.mode_buttons: dict[str, QPushButton] = {}
+        for mode, title in (
+            ("dark", i18n.t("Dark")),
+            ("light", i18n.t("Light")),
+            ("system", i18n.t("As in Windows")),
+        ):
+            choice = button(title, kind="lang")
+            choice.setCheckable(True)
+            choice.setEnabled(skin is None)
+            choice.clicked.connect(lambda _checked=False, m=mode: self._pick(m, None))
+            self._modes.addButton(choice)
+            self.mode_buttons[mode] = choice
+            modes.addWidget(choice)
+        modes.addStretch(1)
+        column.addLayout(modes)
+
+        accents = QHBoxLayout()
+        accents.setSpacing(8)
+        self._accents = QButtonGroup(self)
+        self.accent_buttons: dict[str, QPushButton] = {}
+        for name, color in theme.ACCENTS.items():
+            swatch = QPushButton()
+            swatch.setCheckable(True)
+            swatch.setEnabled(skin is None)
+            swatch.setFixedSize(28, 28)
+            swatch.setCursor(Qt.CursorShape.PointingHandCursor)
+            swatch.setToolTip(i18n.t(ACCENT_NAMES[name]))
+            swatch.setAccessibleName(i18n.t(ACCENT_NAMES[name]))
+            swatch.setStyleSheet(
+                f"QPushButton {{ background: {color}; border-radius: 14px; "
+                f"border: 3px solid {theme.BG_CARD}; padding: 0; }}"
+                f"QPushButton:checked {{ border: 3px solid {theme.TEXT}; }}"
+                f"QPushButton:disabled {{ background: {color}; border-color: {theme.BG_CARD}; }}"
+            )
+            swatch.clicked.connect(lambda _checked=False, n=name: self._pick(None, n))
+            self._accents.addButton(swatch)
+            self.accent_buttons[name] = swatch
+            accents.addWidget(swatch)
+        accents.addStretch(1)
+        column.addLayout(accents)
+        self.show_look(theme.mode, theme.accent_name)
+        self.skin_buttons[theme.skin_name].setChecked(True)
+
+    def show_look(self, mode: str, accent: str) -> None:
+        self.mode_buttons[theme.clean_mode(mode)].setChecked(True)
+        self.accent_buttons[theme.clean_accent(accent)].setChecked(True)
+
+    def _pick(self, mode: str | None, accent: str | None) -> None:
+        mode = mode or theme.mode
+        accent = accent or theme.accent_name
+        if (mode, accent) != (theme.mode, theme.accent_name):
+            self.changed.emit(mode, accent)
+
+    def _pick_skin(self, name: str) -> None:
+        if name != theme.skin_name:
+            self.skin_changed.emit(name)
+
+
+# The skins' names as the picker shows them, in the order of theme.skins.SKINS.
+SKIN_TITLES = {
+    "standard": "Standard",
+    "stage": "Stage",
+    "discord": "Like Discord",
+    "air": "Air",
+    "bento": "Bento",
+    "hifi": "Hi-Fi deck",
+    "synthwave": "Synthwave",
+}
+
+
+def art_label(kind: str, width: int, height: int) -> QLabel | None:
+    """The skin's picture (see theme.art) fitted into width x height, or None if it has none."""
+    path = theme.art(kind)
+    if path is None:
+        return None
+    image = QImage(str(path))
+    if image.isNull():
+        return None
+    ratio = 2.0
+    pixmap = QPixmap.fromImage(
+        image.scaled(
+            round(width * ratio),
+            round(height * ratio),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+    )
+    pixmap.setDevicePixelRatio(ratio)
+    picture = QLabel()
+    picture.setObjectName(f"{kind}Art")
+    picture.setPixmap(pixmap)
+    picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    picture.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+    return picture
+
+
+# The accent colors' names as the picker shows them (theme.ACCENTS keeps the colors).
+ACCENT_NAMES = {
+    "violet": "Violet",
+    "blue": "Blue",
+    "teal": "Teal",
+    "green": "Green",
+    "orange": "Orange",
+    "pink": "Pink",
+}
