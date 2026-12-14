@@ -92,6 +92,14 @@ it downloads the code from the repository into `%LOCALAPPDATA%\MusicBot\app`, an
 updates the code if the repository has a newer commit. There is no need to send a new exe after
 every change.
 
+The update runs only when MusicBot.exe starts the program. If the window is still open (also
+when it sits in the tray), a new start only shows that window. So the window asks GitHub itself,
+on start and every 30 minutes, and shows the result in its **Program version** card: the
+version, the commit and when it was installed. When GitHub has a newer commit, **Update and
+restart** closes the window and starts MusicBot.exe, which installs the new code. The main window
+shows the same version in its title, and `bot.log` has it on every start. An update keeps `.env`
+(token, language, skin), the cookies and `logs`.
+
 1. Create a **public** repository and upload the contents of the project folder to its root (so
    that `pyproject.toml` is at the root). Commit `uv.lock` too (it appears in the folder after the
    first start): with it everyone gets the same library versions.

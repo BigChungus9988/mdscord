@@ -10,7 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtCore import QDateTime, QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from .. import desktop, i18n
+from .. import desktop, i18n, version
 from ..config import ConfigError, Settings, load_settings
 from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
 from ..envfile import update_env_file
@@ -41,6 +41,7 @@ from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordin
 from .library import LibraryCard
 from .media import MediaControls
 from .playback import PlaybackPanel
+from .update import UpdateChecker
 from .widgets import (
     Card,
     LanguageSwitch,
@@ -66,6 +67,10 @@ def ask_name_dialog(parent: QWidget, current: str) -> str | None:
         text=current,
     )
     return text if ok else None
+
+
+# How often the window asks GitHub for a new version.
+UPDATE_CHECK_MS = 30 * 60 * 1000
 
 
 class _Bridge(QObject):
@@ -100,6 +105,14 @@ class ClientWindow(QMainWindow):
         self._last_state: Event | None = None
         self.media: MediaControls | None = None
         self._look_menu: QMenu | None = None
+        # The update: the newest commit GitHub named, what the last check said, and the
+        # MusicBot.exe to start once the window has closed (read by run_gui).
+        self._latest_commit: str | None = None
+        # Kept as a function so that a language switch shows it in the new language.
+        self._update_note: Callable[[], str] | None = None
+        self.restart_with: Path | None = None
+        self._updates = UpdateChecker(self)
+        self._updates.finished.connect(self._on_update_checked)
 
         self._bridge = _Bridge()
         self._bridge.runner_event.connect(self._on_runner_event)
@@ -125,6 +138,13 @@ class ClientWindow(QMainWindow):
 
         if first_run_prompts and self.settings is not None and self.settings.host_name is None:
             QTimer.singleShot(500, self._ask_name_first_time)
+
+        # GitHub is asked now and then, so a window that stays open in the tray still learns
+        # about a new version.
+        self._update_timer = QTimer(self)
+        self._update_timer.timeout.connect(self.check_for_update)
+        self._update_timer.start(UPDATE_CHECK_MS)
+        QTimer.singleShot(3000, self.check_for_update)
 
     # ----- layout -----
 
@@ -218,7 +238,22 @@ class ClientWindow(QMainWindow):
             steps.addWidget(label(step, role="step"))
         help_card.body.addLayout(steps)
         cards.addWidget(help_card)
+
+        version_card = Card(t("Program version"))
+        self.version_line = label(role="muted")
+        version_card.body.addWidget(self.version_line)
+        self.update_line = label(role="muted")
+        version_card.body.addWidget(self.update_line)
+        self.update_button = button(t("Update and restart"), kind="primary")
+        self.update_button.setMinimumHeight(40)
+        self.update_button.clicked.connect(self.update_and_restart)
+        version_card.body.addWidget(self.update_button)
+        self.check_update_button = button(t("Check for updates"), kind="link")
+        self.check_update_button.clicked.connect(self.check_for_update)
+        version_card.body.addWidget(self.check_update_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        cards.addWidget(version_card)
         cards.addStretch(1)
+        self._show_version()
 
         footer = QHBoxLayout()
         self.name_label = label(role="muted")
@@ -642,6 +677,71 @@ class ClientWindow(QMainWindow):
         self.runner.stop()
 
     # ----- window, tray, exit -----
+
+    # ----- version and updates -----
+
+    def _show_version(self) -> None:
+        installed = version.installed(self.root_dir)
+        self.version_line.setText(installed.describe())
+        note = self._update_note() if self._update_note is not None else ""
+        if not note and (problem := version.last_update_problem(self.root_dir / self._log_dir)):
+            note = t("The last update did not go through: {value}", value=problem)
+        self.update_line.setText(note)
+        self.update_line.setVisible(bool(note))
+        newer = self._latest_commit is not None and self._latest_commit != installed.commit
+        self.update_button.setVisible(newer)
+        self.check_update_button.setEnabled(not self._updates.busy)
+
+    def check_for_update(self) -> None:
+        settings = self.settings
+        if settings is None or not settings.github_repo:
+            return  # not installed by the client MusicBot.exe: nothing to compare with
+        if self._updates.check(settings.github_repo, settings.github_branch):
+            self.check_update_button.setEnabled(False)
+
+    def _on_update_checked(self, latest: str | None, error: str | None) -> None:
+        if error is not None or latest is None:
+            reason = error or "?"
+            self._update_note = lambda: t("Could not check for updates: {error}", error=reason)
+        else:
+            self._latest_commit = latest
+            now = QDateTime.currentDateTime().toString("HH:mm")
+            if latest == version.installed(self.root_dir).commit:
+                self._update_note = lambda: t(
+                    "This is the newest version (checked at {time}).", time=now
+                )
+            else:
+                self._update_note = lambda: t(
+                    "A new version is on GitHub: {value}. Press the button to install it.",
+                    value=latest[:7],
+                )
+        self._show_version()
+
+    def update_and_restart(self) -> None:
+        launcher = version.remembered_launcher(self.root_dir / self._log_dir)
+        if launcher is None:
+            QMessageBox.information(
+                self,
+                desktop.APP_NAME,
+                t(
+                    "Close the program (Quit) and start MusicBot.exe again: it installs the "
+                    "new version as it starts."
+                ),
+            )
+            return
+        if self.runner.running:
+            answer = QMessageBox.question(
+                self,
+                desktop.APP_NAME,
+                t(
+                    "The music stops while the new version installs (about a minute) and "
+                    "then has to be started again. Update now?"
+                ),
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
+        self.restart_with = launcher
+        self.quit_app()
 
     def show_window(self) -> None:
         self.showNormal()

@@ -2234,4 +2234,56 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "davey {davey} не працює з discord.py {discord}: бот світитиметься, ніби говорить, але його ніхто не почує. Оновіть бота, щоб він встановив davey 0.1.",
         "ru": "davey {davey} не работает с discord.py {discord}: бот будет светиться, будто говорит, но его никто не услышит. Обновите бота, чтобы он установил davey 0.1.",
     },
+    "Version {value}": {
+        "uk": "Версія {value}",
+        "ru": "Версия {value}",
+    },
+    "updated {value}": {
+        "uk": "оновлено {value}",
+        "ru": "обновлено {value}",
+    },
+    "GitHub sent an unexpected answer.": {
+        "uk": "GitHub надіслав незрозумілу відповідь.",
+        "ru": "GitHub прислал непонятный ответ.",
+    },
+    "GitHub can't find the repository or the branch.": {
+        "uk": "GitHub не знаходить репозиторій або гілку.",
+        "ru": "GitHub не находит репозиторий или ветку.",
+    },
+    "Program version": {
+        "uk": "Версія програми",
+        "ru": "Версия программы",
+    },
+    "Update and restart": {
+        "uk": "Оновити й перезапустити",
+        "ru": "Обновить и перезапустить",
+    },
+    "Check for updates": {
+        "uk": "Перевірити оновлення",
+        "ru": "Проверить обновления",
+    },
+    "The last update did not go through: {value}": {
+        "uk": "Останнє оновлення не вдалося: {value}",
+        "ru": "Последнее обновление не прошло: {value}",
+    },
+    "Could not check for updates: {error}": {
+        "uk": "Не вдалося перевірити оновлення: {error}",
+        "ru": "Не получилось проверить обновления: {error}",
+    },
+    "This is the newest version (checked at {time}).": {
+        "uk": "Це найновіша версія (перевірено о {time}).",
+        "ru": "Это самая новая версия (проверено в {time}).",
+    },
+    "A new version is on GitHub: {value}. Press the button to install it.": {
+        "uk": "На GitHub є нова версія: {value}. Натисніть кнопку, щоб її встановити.",
+        "ru": "На GitHub есть новая версия: {value}. Нажмите кнопку, чтобы её установить.",
+    },
+    "Close the program (Quit) and start MusicBot.exe again: it installs the new version as it starts.": {
+        "uk": "Закрийте програму (Вийти) і запустіть MusicBot.exe знову: він встановить нову версію під час запуску.",
+        "ru": "Закройте программу (Выйти) и запустите MusicBot.exe снова: он установит новую версию при запуске.",
+    },
+    "The music stops while the new version installs (about a minute) and then has to be started again. Update now?": {
+        "uk": "Музика зупиниться, поки встановлюється нова версія (приблизно хвилину), і її треба буде запустити знову. Оновити зараз?",
+        "ru": "Музыка остановится, пока ставится новая версия (примерно минуту), и её нужно будет запустить снова. Обновить сейчас?",
+    },
 }

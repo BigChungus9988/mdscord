@@ -5,13 +5,14 @@ import contextlib
 import dataclasses
 import logging
 import time
+from pathlib import Path
 
 import discord
 import imageio_ffmpeg
 from discord import app_commands
 from discord.ext import commands
 
-from . import ui, voice
+from . import ui, version, voice
 from .cog import MusicCog
 from .config import Settings
 from .control import EXIT_OK, EXIT_RESTART, Control
@@ -120,6 +121,7 @@ class MusicBot(commands.Bot):
         self._remote_requests: set[asyncio.Task[None]] = set()
 
     async def setup_hook(self) -> None:
+        log.info("%s", version.installed(Path.cwd()).log_line())
         log.info(
             "discord.py %s, davey %s, PyNaCl %s",
             discord.__version__,

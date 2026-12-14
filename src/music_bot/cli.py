@@ -38,9 +38,13 @@ def _load_or_report() -> Settings | None:
 
 
 def _cmd_gui(args: argparse.Namespace, root: Path) -> int:
+    from .version import find_launcher
+
+    # First, before the slow imports: MusicBot.exe exits a few seconds after it starts us.
+    launcher = find_launcher()
     from .gui import run_gui
 
-    return run_gui(root)
+    return run_gui(root, launcher=launcher)
 
 
 def _cmd_bot(args: argparse.Namespace, root: Path) -> int:

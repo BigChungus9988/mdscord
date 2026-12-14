@@ -38,6 +38,15 @@ def use_dark_title_bar(window_handle: int, dark: bool = True) -> None:
         pass  # purely cosmetic
 
 
+def start_detached(program: Path) -> None:
+    """Start a program that outlives this one (MusicBot.exe after "Update and restart")."""
+    flags = 0
+    if os.name == "nt":
+        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    with contextlib.suppress(OSError):
+        subprocess.Popen([str(program)], cwd=program.parent, creationflags=flags, close_fds=True)
+
+
 def open_folder(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     os.startfile(path)

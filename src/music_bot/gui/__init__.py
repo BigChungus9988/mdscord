@@ -10,7 +10,7 @@ from types import TracebackType
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
 
-from .. import desktop
+from .. import desktop, version
 from ..config import ConfigError, Settings, load_settings
 from ..control import Control, InstanceLock
 from ..i18n import t
@@ -66,7 +66,8 @@ def _install_error_reporting(log_dir: Path) -> None:
     sys.excepthook = report
 
 
-def run_gui(root: Path) -> int:
+def run_gui(root: Path, *, launcher: Path | None = None) -> int:
+    """`launcher` is the client MusicBot.exe that started the window, if it was found."""
     desktop.set_taskbar_identity()
     app = create_app()
     settings: Settings | None
@@ -78,6 +79,7 @@ def run_gui(root: Path) -> int:
     if settings is not None:
         theme.apply(ASSETS, settings.theme, settings.accent, settings.skin)
     control = Control(root / log_dir)
+    version.remember_launcher(root / log_dir, launcher)
 
     window_lock = InstanceLock(control.window_lock_path)
     if not window_lock.acquire():
@@ -96,6 +98,11 @@ def run_gui(root: Path) -> int:
     desktop.use_dark_title_bar(int(window.winId()), theme.dark)
     window.show()
     try:
-        return app.exec()
+        code = app.exec()
     finally:
         window_lock.release()
+    # "Update and restart": MusicBot.exe installs the new code once this window is gone.
+    restart = getattr(window, "restart_with", None)
+    if isinstance(restart, Path):
+        desktop.start_detached(restart)
+    return code

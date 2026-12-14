@@ -214,8 +214,10 @@ class LookPicker(QWidget):
         self.colors_note = label(
             i18n.t("Dark or light and the accent color go with the standard skin."), role="muted"
         )
-        self.colors_note.setVisible(skin is not None)
         column.addWidget(self.colors_note)
+        # Only after addWidget: shown without a parent, the label would open as a window of
+        # its own, which takes the focus and closes the menu this picker sits in.
+        self.colors_note.setVisible(skin is not None)
 
         modes = QHBoxLayout()
         modes.setSpacing(2)

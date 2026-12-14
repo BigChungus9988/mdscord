@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import client_exe, desktop, dpapi, i18n, youtube_cookies
+from .. import client_exe, desktop, dpapi, i18n, version, youtube_cookies
 from ..config import ConfigError, Settings, load_settings
 from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
 from ..doctor import CheckResult, iter_results, summarize
@@ -214,6 +214,8 @@ class MainWindow(QMainWindow):
         quit_button = button(t("Quit the program"), kind="nav")
         quit_button.clicked.connect(self.quit_app)
         side.addWidget(quit_button)
+        # The version goes in the title bar: the sidebar has no height to spare.
+        self.setWindowTitle(f"{desktop.APP_NAME} · {version.installed(self.root_dir).describe()}")
 
         layout.addWidget(sidebar)
         layout.addWidget(self.pages, stretch=1)
