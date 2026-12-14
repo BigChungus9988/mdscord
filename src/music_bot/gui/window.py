@@ -2,6 +2,7 @@
 
 import contextlib
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -43,6 +44,7 @@ from ..token_setup import (
     token_problem,
 )
 from . import theme
+from .decor import Plate
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .media import MediaControls
@@ -51,10 +53,12 @@ from .pages import (
     BotPage,
     BuildPage,
     BuildValues,
+    LogPage,
     SettingsPage,
     TransferPage,
 )
 from .setup import SetupDialog
+from .side import HostCard, NavButton, Sidebar, section_label
 from .widgets import LanguageSwitch, ResultState, art_label, button
 
 ASSETS = theme.ASSETS
@@ -95,6 +99,7 @@ class MainWindow(QMainWindow):
         self.setup_dialog: SetupDialog | None = None
         self.media: MediaControls | None = None
         self._checking = False  # a self-check runs; kept through page rebuilds
+        self._online_since: float | None = None  # when the bot came online (time.monotonic)
         self._check_results: list[CheckResult] = []
 
         self._bridge = _Bridge()
@@ -106,11 +111,13 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(880, 600)
         # Tall enough to show the settings page without scrolling, if the screen allows.
         screen = QGuiApplication.primaryScreen().availableGeometry()
-        self.resize(min(980, screen.width() - 40), min(790, screen.height() - 60))
+        # Wide enough for the player look's two columns (see PLAYER_WIDE_MIN).
+        self.resize(min(1200, screen.width() - 40), min(860, screen.height() - 60))
         with contextlib.suppress(ConfigError):
             loaded = load_settings()
             i18n.set_language(loaded.language)
             theme.apply(ASSETS, loaded.theme, loaded.accent, loaded.skin)
+            theme.set_layout(loaded.layout)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
         self.media = MediaControls(lambda: self.bot_page.playback, lambda: int(self.winId()))
@@ -143,28 +150,17 @@ class MainWindow(QMainWindow):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        sidebar = QWidget()
+        sidebar = Sidebar()
         sidebar.setObjectName("sidebar")
-        sidebar.setFixedWidth(210)
-        side = QVBoxLayout(sidebar)
+        sidebar.setFixedWidth(224 if theme.player_layout() else 210)
+        side = QVBoxLayout()
+        sidebar.set_layout(side)
         side.setContentsMargins(14, 20, 14, 16)
         side.setSpacing(6)
 
-        brand = QHBoxLayout()
-        brand.setSpacing(10)
-        logo = QLabel()
-        icon = self.windowIcon() if not self.windowIcon().isNull() else QApplication.windowIcon()
-        if not icon.isNull():
-            logo.setPixmap(icon.pixmap(32, 32))
-        brand.addWidget(logo)
-        name = QLabel(desktop.APP_NAME)
-        name.setObjectName("appName")
-        brand.addWidget(name, stretch=1)
-        head = art_label("head", 30, 30)
-        if head is not None:
-            brand.addWidget(head)
-        side.addLayout(brand)
-        side.addSpacing(18)
+        player = theme.player_layout()
+        side.addWidget(self._build_brand())
+        side.addSpacing(18 if not theme.decor("plate") else 22)
 
         self.bot_page = BotPage()
         if self._checking:
@@ -177,43 +173,85 @@ class MainWindow(QMainWindow):
         self.settings_page = SettingsPage()
         self.build_page = BuildPage()
         self.transfer_page = TransferPage()
+        self.log_page = LogPage(self.bot_page.logs)
         self.pages = QStackedWidget()
         self._nav = QButtonGroup(root)
         self._nav.setExclusive(True)
-        for index, (title, page) in enumerate(
+        for index, (title, shape, page) in enumerate(
             (
-                ("Bot", self.bot_page),
-                ("Settings", self.settings_page),
-                ("Client exe", self.build_page),
-                ("Transfer", self.transfer_page),
+                (t("Bot"), "power", self.bot_page),
+                (t("Settings"), "gear", self.settings_page),
+                (t("Client exe"), "box", self.build_page),
+                (t("Transfer"), "swap", self.transfer_page),
+                (t("Log"), "terminal", self.log_page),
             )
         ):
             self.pages.addWidget(page)
-            nav = button(title, kind="nav")
-            nav.setCheckable(True)
+            nav = NavButton(title, shape)
             nav.clicked.connect(lambda _checked=False, i=index: self._select_page(i))
             self._nav.addButton(nav, index)
             side.addWidget(nav)
+        # The library: shortcuts to the two tabs of the card on the Bot page.
+        self.recent_link = NavButton(t("Recent"), "clock", checkable=False)
+        self.recent_link.clicked.connect(lambda: self._show_library("history"))
+        self.playlists_link = NavButton(t("Playlists"), "list", checkable=False)
+        self.playlists_link.clicked.connect(lambda: self._show_library("saved"))
+        if player:
+            library = section_label(t("Library"))
+            side.addWidget(library)
+            side.addWidget(self.recent_link)
+            side.addWidget(self.playlists_link)
+            sidebar.optional.append([library, self.recent_link, self.playlists_link])
+        else:
+            self.recent_link.setParent(sidebar)
+            self.playlists_link.setParent(sidebar)
+            self.recent_link.hide()
+            self.playlists_link.hide()
+        self.bot_page.library.counts_changed.connect(self._show_library_counts)
+        self._show_library_counts()
         side.addStretch(1)
-        side_art = art_label("side", 182, 190)
+        # The skin's picture, or, in the player look of the others, who hosts the bot.
+        side_art = None if theme.decor("vu") else art_label("side", 182, 190)
+        self.host_card = HostCard()
+        settings = getattr(self, "settings", None)
+        self.host_card.set_host(settings.display_host_name if settings is not None else "")
+        self.host_card.set_online(self._online_since)
         if side_art is not None:
             side.addWidget(side_art)
+            sidebar.optional.append([side_art])
+        if player and side_art is None:
+            side.addWidget(self.host_card)
+            sidebar.optional.append([self.host_card])
+        else:
+            self.host_card.setParent(sidebar)
+            self.host_card.hide()
         # In Ukrainian, a gift box adds the track set on the Client exe page.
         self.gift = GiftButton(size=64)
         self.gift.clicked.connect(lambda: self.gift.open(self.bot_page.playback))
         side.addWidget(self.gift, alignment=Qt.AlignmentFlag.AlignHCenter)
-        setup = button(t("Setup steps"), kind="nav")
-        setup.setToolTip(t("Token, invite, cookies and start, one step at a time"))
+        setup = NavButton(t("Setup steps"), "sparkle", checkable=False, upper=False)
+        setup.setProperty("kind", "setup")
+        setup.hint = t("Token, invite, cookies and start, one step at a time")
+        setup.setToolTip(setup.hint)
         setup.clicked.connect(self.open_setup)
         side.addWidget(setup)
         self.language_switch = LanguageSwitch()
         self.language_switch.setToolTip("Language / Мова / Язык")
         self.language_switch.changed.connect(self.set_language)
-        side.addWidget(self.language_switch)
-        side.addSpacing(6)
-        quit_button = button(t("Quit the program"), kind="nav")
+        quit_button = button(t("Quit") if player else t("Quit the program"), kind="nav")
         quit_button.clicked.connect(self.quit_app)
-        side.addWidget(quit_button)
+        if player:
+            # The languages and Quit share the last line, as in a music app.
+            quit_button.setProperty("kind", "lang")
+            bottom = QHBoxLayout()
+            bottom.setContentsMargins(0, 0, 0, 0)
+            bottom.addWidget(self.language_switch, stretch=1)
+            bottom.addWidget(quit_button)
+            side.addLayout(bottom)
+        else:
+            side.addWidget(self.language_switch)
+            side.addSpacing(6)
+            side.addWidget(quit_button)
         # The version goes in the title bar: the sidebar has no height to spare.
         self.setWindowTitle(f"{desktop.APP_NAME} · {version.installed(self.root_dir).describe()}")
 
@@ -235,6 +273,7 @@ class MainWindow(QMainWindow):
         self.settings_page.delete_cookies_requested.connect(self._delete_cookies)
         self.settings_page.look.changed.connect(self.set_look)
         self.settings_page.look.skin_changed.connect(self.set_skin)
+        self.settings_page.look.layout_changed.connect(self.set_layout)
         self.bot_page.check_requested.connect(self._run_checks)
         self.transfer_page.pack_requested.connect(self._pack)
         self.transfer_page.reveal_archive_requested.connect(self._reveal_archive)
@@ -301,6 +340,16 @@ class MainWindow(QMainWindow):
         )
         self._redraw_look()
 
+    def set_layout(self, name: str) -> None:
+        """Switch the playback part to the player or the classic card, and remember it in .env."""
+        theme.set_layout(name)
+        update_env_file(
+            self.root_dir / ".env",
+            {"LAYOUT": theme.layout},
+            example_path=self.root_dir / ".env.example",
+        )
+        self._redraw_look()
+
     def _system_look_changed(self) -> None:
         if theme.mode == "system":
             theme.apply(ASSETS)
@@ -334,6 +383,50 @@ class MainWindow(QMainWindow):
         if self.hosting is not None and self.hosting.view is not None:
             self._on_hosting_view(self.hosting.view)
         self._select_page(index)
+
+    def _build_brand(self) -> QWidget:
+        """The program's icon and name, and a line under the name (on a plate in some skins)."""
+        brand = Plate()  # screws in its corners on the Hi-Fi deck
+        brand.setObjectName("brandPlate" if theme.decor("plate") else "brand")
+        row = QHBoxLayout(brand)
+        row.setContentsMargins(*((16, 10, 12, 10) if theme.decor("plate") else (0, 0, 0, 0)))
+        row.setSpacing(10)
+        if not theme.decor("plate"):
+            logo = QLabel()
+            icon = (
+                self.windowIcon() if not self.windowIcon().isNull() else QApplication.windowIcon()
+            )
+            if not icon.isNull():
+                logo.setPixmap(icon.pixmap(34, 34))
+            row.addWidget(logo)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        name = QLabel(desktop.APP_NAME.upper() if theme.decor("upper") else desktop.APP_NAME)
+        name.setObjectName("appName")
+        names.addWidget(name)
+        if theme.player_layout():
+            skin = theme.current_skin()
+            tagline = QLabel(
+                skin.tagline if skin is not None and skin.tagline else t("bot for Discord")
+            )
+            tagline.setObjectName("tagline")
+            names.addWidget(tagline)
+        row.addLayout(names, stretch=1)
+        head = art_label("head", 30, 30)
+        if head is not None:
+            row.addWidget(head)
+        return brand
+
+    def _show_library(self, tab: str) -> None:
+        """Open the Bot page at the library card, on its recent tracks or its playlists."""
+        self._select_page(0)
+        self.bot_page.library.show_tab(tab)
+        self.bot_page.ensureWidgetVisible(self.bot_page.library, 0, 40)
+
+    def _show_library_counts(self) -> None:
+        library = self.bot_page.library
+        self.recent_link.set_count(library.history_count())
+        self.playlists_link.set_count(library.playlist_count())
 
     def _select_page(self, index: int) -> None:
         self.pages.setCurrentIndex(index)
@@ -388,6 +481,7 @@ class MainWindow(QMainWindow):
         )
         if self.settings is None:
             return
+        self.host_card.set_host(self.settings.display_host_name)
         if self.media is not None:
             self.media.set_keys_wanted(self.settings.media_keys)
         token = self.settings.discord_token
@@ -587,7 +681,7 @@ class MainWindow(QMainWindow):
                     t("Failure, restarting soon"),
                     t(
                         "The bot stopped because of an error. Next attempt in {seconds} s. See "
-                        "the events below for what happened.",
+                        "the Log page for what happened.",
                         seconds=seconds,
                     ),
                 )
@@ -601,6 +695,9 @@ class MainWindow(QMainWindow):
                 if guilds == 0:
                     detail += t(" The bot has not been added to any server yet: invite it.")
                 page.set_status(theme.GREEN, t("The bot is running"), detail)
+                if self._online_since is None:
+                    self._online_since = time.monotonic()
+                self.host_card.set_online(self._online_since)
                 if not replay:
                     page.add_event(
                         t(
@@ -618,6 +715,8 @@ class MainWindow(QMainWindow):
         self._update_playback()
 
     def _on_finished(self, exit_code: int) -> None:
+        self._online_since = None
+        self.host_card.set_online(None)
         if self._tray is not None:
             self._tray.setToolTip(desktop.APP_NAME)
         if self._quitting:
@@ -664,7 +763,7 @@ class MainWindow(QMainWindow):
             self.bot_page.set_status(
                 theme.RED,
                 t("The bot stopped because of an error"),
-                t("See the events below for what happened."),
+                t("See the Log page for what happened."),
             )
 
     # ----- the bot -----

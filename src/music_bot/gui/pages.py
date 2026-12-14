@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QIntValidator
+from PySide6.QtGui import QColor, QIntValidator, QResizeEvent
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QCheckBox,
     QGridLayout,
     QHBoxLayout,
@@ -18,7 +19,7 @@ from PySide6.QtWidgets import (
 from ..doctor import CheckResult
 from ..i18n import t
 from ..runner import Severity
-from . import theme
+from . import icons, theme
 from .library import LibraryCard
 from .logs import LogCard
 from .playback import PlaybackPanel
@@ -120,6 +121,24 @@ class CheckCard(Card):
         return self.rows.count()
 
 
+# Narrower than this, the status bar puts its detail under the state.
+BAR_NARROW = 820
+
+
+def _upper(text: str) -> str:
+    """Button and status words in capitals, in the skins that write them so."""
+    return text.upper() if theme.decor("upper") else text
+
+
+class LogPage(Page):
+    """What the bot and the window did: the events card of the Bot page, on a page of its own."""
+
+    def __init__(self, logs: LogCard) -> None:
+        super().__init__("Log")
+        self.logs = logs
+        self.body.addWidget(logs, stretch=1)
+
+
 class BotPage(Page):
     """Status, the start/stop button, the invite link and what is going on."""
 
@@ -133,23 +152,57 @@ class BotPage(Page):
     def __init__(self) -> None:
         super().__init__("Bot")
 
+        # The player looks put the status in one bar: what the bot does, Check and the toggle.
+        bar = theme.player_layout()
         status = Card()
+        self.status_card = status
+        if bar:
+            self.title_label.hide()  # the bar says it all, as in a music app
+            status.setObjectName("statusBar")
+            status.body.setContentsMargins(18, 8, 18, 8)
+            status.body.setSpacing(4)
         row = QHBoxLayout()
-        row.setSpacing(14)
-        self.dot = StatusDot()
-        row.addWidget(self.dot, alignment=Qt.AlignmentFlag.AlignTop)
-        texts = QVBoxLayout()
-        texts.setSpacing(4)
-        self.status_title = label(role="statusTitle")
-        self.status_detail = label(role="muted")
+        row.setSpacing(14 if not bar else 10)
+        self.dot = StatusDot(12 if bar else 16)
+        row.addWidget(
+            self.dot, alignment=Qt.AlignmentFlag.AlignVCenter if bar else Qt.AlignmentFlag.AlignTop
+        )
+        # Some skins name the state in a word of their own before it ("ON AIR").
+        skin = theme.current_skin()
+        self._tags = skin.status_tags if bar and skin is not None else None
+        self.status_tag = label("", role="statusTag", wrap=False)
+        self.status_tag.setVisible(self._tags is not None)
+        row.addWidget(self.status_tag)
+        direction = QBoxLayout.Direction
+        texts = QBoxLayout(direction.LeftToRight if bar else direction.TopToBottom)
+        texts.setSpacing(10 if bar else 4)
+        self._bar = bar
+        self._status_texts = texts
+        self._bar_narrow = False
+        self.status_title = label(role="statusTitle", wrap=not bar)
+        # Wrapped in the bar too: in a narrow window the line goes on in a second one.
+        self.status_detail = label(role="statusDetail" if bar else "muted")
         texts.addWidget(self.status_title)
-        texts.addWidget(self.status_detail)
+        texts.addWidget(self.status_detail, stretch=1)
         row.addLayout(texts, stretch=1)
+        self.run_check = button(
+            t("Check") if bar else t("Check that everything works"), kind="plain" if bar else "link"
+        )
+        self.run_check.setToolTip(
+            t("Checks the token and everything needed for music, about half a minute")
+        )
+        self.run_check.clicked.connect(self.check_requested)
+        if bar:
+            self.run_check.setText(_upper(t("Check")))
+            self.run_check.setIcon(icons.icon("check", theme.color("checkIcon", theme.TEXT), 14))
+            self.run_check.setMinimumHeight(42)
+            self.run_check.setMinimumWidth(130)
         buttons_column = QVBoxLayout()
         buttons_column.setSpacing(8)
         self.toggle = button(t("Start bot"), kind="primary")
-        self.toggle.setMinimumWidth(190)
-        self.toggle.setMinimumHeight(46)
+        self.toggle.setObjectName("botToggle")
+        self.toggle.setMinimumWidth(170 if bar else 190)
+        self.toggle.setMinimumHeight(42 if bar else 46)
         self.toggle.clicked.connect(self.toggle_requested)
         buttons_column.addWidget(self.toggle)
         self.take_over = button(t("Take over the bot"))
@@ -157,31 +210,42 @@ class BotPage(Page):
         self.take_over.clicked.connect(self.take_over_requested)
         self.take_over.hide()
         buttons_column.addWidget(self.take_over)
-        row.addLayout(buttons_column)
         status.body.addLayout(row)
         self.host_line = label(role="muted")
         self.host_line.hide()
         status.body.addWidget(self.host_line)
-        check_row = QHBoxLayout()
-        self.run_check = button(t("Check that everything works"), kind="link")
-        self.run_check.setToolTip(
-            t("Checks the token and everything needed for music, about half a minute")
-        )
-        self.run_check.clicked.connect(self.check_requested)
-        check_row.addWidget(self.run_check)
-        check_row.addStretch(1)
-        status.body.addLayout(check_row)
-        self.body.addWidget(status)
+        if bar:
+            # The state in a bar on the left, the two buttons beside it, as in the mockups.
+            top = QHBoxLayout()
+            top.setSpacing(12)
+            top.addWidget(status, stretch=1)
+            top.addSpacing(12)
+            top.addWidget(self.run_check, alignment=Qt.AlignmentFlag.AlignVCenter)
+            top.addLayout(buttons_column)
+            self.body.addLayout(top)
+        else:
+            row.addLayout(buttons_column)
+            check_row = QHBoxLayout()
+            check_row.addWidget(self.run_check)
+            check_row.addStretch(1)
+            status.body.addLayout(check_row)
+            self.body.addWidget(status)
 
         self.check = CheckCard()
         self.check.run_requested.connect(self.check_requested)
         self.body.addWidget(self.check)
 
         # Its folder is set by the window once the settings are read.
-        self.playback = PlaybackPanel(Path("logs"))
+        self.playback = PlaybackPanel(
+            Path("logs"), player=theme.player_layout(), wide=theme.wide_layout()
+        )
         self.body.addWidget(self.playback)
         self.library = LibraryCard(self.playback, Path("logs"))
-        self.body.addWidget(self.library)
+        self.playback.save_requested.connect(self.library.save_queue_now)
+        if self.playback.player:
+            self.playback.add_beside(self.library)  # beside the queue, under Add music
+        else:
+            self.body.addWidget(self.library)
 
         server = Card(t("How to use"))
         add_steps(
@@ -204,25 +268,61 @@ class BotPage(Page):
         server.body.addWidget(self.invite_result)
         self.body.addWidget(server)
 
+        # What goes on is on the Log page (see LogPage); the card is made here, so that the
+        # events reach it from the first one.
         self.logs = LogCard()
         self.logs.open_folder_requested.connect(self.open_logs_requested)
         self.events = self.logs.view
-        self.body.addWidget(self.logs, stretch=1)
+        self.body.addStretch(1)
 
     def replay(self, history: list[tuple[str, str, Severity]]) -> None:
         for stamp, text, severity in history:
             self.add_event(text, severity, stamp)
 
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self._bar:
+            # Narrow: the detail goes under the state, and Check keeps only its sign.
+            narrow = event.size().width() < BAR_NARROW
+            if narrow != self._bar_narrow:
+                self._bar_narrow = narrow
+                direction = QBoxLayout.Direction
+                self._status_texts.setDirection(
+                    direction.TopToBottom if narrow else direction.LeftToRight
+                )
+                self._status_texts.setSpacing(0 if narrow else 10)
+                self.run_check.setText("" if narrow else _upper(t("Check")))
+                self.run_check.setMinimumWidth(46 if narrow else 130)
+
     def set_status(self, color: str, title: str, detail: str) -> None:
         self.dot.set_color(color)
-        self.status_title.setText(title)
+        self.status_title.setText(_upper(title))
         self.status_detail.setText(detail)
+        if self._tags is not None:
+            on_air = QColor(color) == QColor(theme.GREEN)
+            self.status_tag.setText(self._tags[0] if on_air else self._tags[1])
+            self.status_tag.setProperty("on", "true" if on_air else "")
+            restyle(self.status_tag)
 
     def set_toggle(self, text: str, *, primary: bool, enabled: bool) -> None:
-        self.toggle.setText(text)
+        self.toggle.setText(_upper(text))
         self.toggle.setEnabled(enabled)
         self.toggle.setProperty("kind", "primary" if primary else "plain")
+        # A running bot's button stops it: some skins paint it red.
+        self.toggle.setProperty("stop", "" if primary else "true")
+        if theme.player_layout():
+            self.toggle.setIcon(
+                icons.icon(
+                    "power",
+                    theme.color("onAccent") if primary else theme.color("stopIcon", theme.TEXT),
+                    15,
+                )
+            )
         restyle(self.toggle)
+        # Never narrower than its words: "Stop bot" is longer in Russian than in English.
+        self.toggle.setMinimumWidth(
+            max(170 if theme.player_layout() else 190, self.toggle.sizeHint().width())
+        )
 
     def set_host_line(self, text: str) -> None:
         self.host_line.setText(text)

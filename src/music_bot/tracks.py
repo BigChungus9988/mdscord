@@ -37,6 +37,8 @@ class Track:
     uploader: str | None = None
     thumbnail: str | None = None
     is_live: bool = False
+    # Who added it, as the window shows it: a Discord username, or the name typed in the window.
+    added_by: str = ""
     stream: StreamInfo | None = field(default=None, repr=False)
     resolved_at: float = field(default=0.0, repr=False)
     # Tells this track apart from others in the queue (for the window's reorder and remove).

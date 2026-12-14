@@ -18,6 +18,35 @@ class Skin:
     style: str = ""  # more style rules after the usual ones; may use the @color names
     side_art: str | None = None  # a picture in assets/skins for the sidebar of the main window
     head_art: str | None = None  # a small picture beside the name in the friends' window
+    # Behind the track in the player look, at the panel's right edge (with the "sunset" decor).
+    hero_art: str | None = None
+    # Under the program's name in the sidebar; "" means the usual "bot for Discord".
+    tagline: str = ""
+    # Before the status in the bar, while the bot runs and while it doesn't ("ON AIR").
+    status_tags: tuple[str, str] | None = None
+    # What the player look draws in this skin's style (see DECOR).
+    decor: frozenset[str] = frozenset()
+
+
+# The extras a skin's player look can ask for:
+DECOR = {
+    "upper": "menu, card titles and the track in capitals",
+    "plate": "the program's name on a metal plate",
+    "led": "a lamp on each menu button",
+    "screws": "screws in the corners of each card",
+    "lcd": "the track, the queue and the field on an amber display",
+    "glow": "glowing display text",
+    "vu": "two VU meters beside the track (they follow the music's rhythm, not its sound)",
+    "segments": "the progress bar made of lit segments",
+    "knob": "a volume knob instead of a slider",
+    "bars": "the volume as rising bars",
+    "remaining": "the time left instead of the length",
+    "no_chip": "the voice channel in the line under the title, not in a chip above it",
+    "keys": "square transport keys instead of a round play button",
+    "sunset": "a sunset behind the track (the skin's hero_art)",
+    "zero": "queue numbers in two digits (01, 02, ...)",
+    "mark": "a ▶ before Now playing",
+}
 
 
 _SCENE = Skin(
@@ -41,8 +70,8 @@ _SCENE = Skin(
     },
     style="""
 QWidget#page {
-    background: qradialgradient(cx:0.25, cy:0, radius:1.2, fx:0.25, fy:0,
-        stop:0 #2b1e5e, stop:0.45 #16151f, stop:1 #13141a);
+    background: qlineargradient(x1:0.1, y1:0, x2:0.25, y2:1,
+        stop:0 #3a1262, stop:0.22 #1d1530, stop:0.45 #13141a, stop:1 #13141a);
 }
 QFrame#card { border-radius: 14px; border: 1px solid #2a2d3c; }
 QPushButton[kind="primary"] {
@@ -54,50 +83,20 @@ QPushButton[kind="primary"]:hover {
 QPushButton[kind="nav"]:checked { background: #262938; border-left: 3px solid @accent; }
 QLabel[role="trackTitle"] { font-size: 14pt; font-weight: 700; }
 QLabel#cover { border-radius: 10px; }
-""",
-)
-
-_DISCORD = Skin(
-    "Like Discord",
-    dark=True,
-    accent="#5865f2",
-    colors={
-        "sidebar": "#2b2d31",
-        "main": "#313338",
-        "card": "#2b2d31",
-        "input": "#1e1f22",
-        "button": "#4e5058",
-        "buttonHover": "#6d6f78",
-        "buttonPressed": "#43444b",
-        "buttonDisabled": "#3a3c42",
-        "buttonChecked": "#404249",
-        "border": "#3f4147",
-        "text": "#dbdee1",
-        "muted": "#b5bac1",
-        "gray": "#80848e",
-        "strong": "#f2f3f5",
-        "navHover": "#35373c",
-        "rowHover": "#393c41",
-        "green": "#23a55a",
-        "amber": "#f0b232",
-        "red": "#f23f43",
-        "scroll": "#1a1b1e",
-        "scrollHover": "#202225",
-    },
-    style="""
-QFrame#card { border: none; border-radius: 8px; }
-QPushButton { border-radius: 4px; }
-QLineEdit, QPlainTextEdit, QComboBox, QListWidget#queue { border: none; border-radius: 4px; }
-QPushButton[kind="nav"] { border-radius: 4px; padding: 8px 10px; }
-QPushButton[kind="nav"]:checked { background: #404249; }
-QLabel#appName { font-weight: 800; }
+QLabel#bigCover {
+    border-radius: 22px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #d21cff, stop:0.6 #8a1cf0, stop:1 #1b1d25);
+}
+QLabel[role="playerTitle"] { font-size: 24pt; font-weight: 800; }
+QLabel[role="eyebrow"] { color: #c9c4e6; }
+QLabel[role="chip"] { background: #262935; color: #eef0f6; border-radius: 10px; }
 """,
 )
 
 _AIR = Skin(
     "Air",
     dark=False,
-    accent="#6c5cff",
+    accent="#fa2d55",
     colors={
         "sidebar": "#ffffff",
         "main": "#f3f4f8",
@@ -106,7 +105,7 @@ _AIR = Skin(
         "button": "#eef0f5",
         "buttonHover": "#e4e7ef",
         "buttonPressed": "#d9dde8",
-        "buttonChecked": "#e1def9",
+        "buttonChecked": "#ffe3e9",
         "border": "#e6e8ef",
         "text": "#1b1d26",
         "muted": "#6b7080",
@@ -118,11 +117,18 @@ QWidget#sidebar { border-right: 1px solid #eceef3; }
 QFrame#card { border-radius: 22px; border: 1px solid #eceef3; }
 QPushButton { border-radius: 15px; padding: 8px 18px; }
 QPushButton[kind="nav"] { border-radius: 18px; }
-QPushButton[kind="nav"]:checked { background: #ece9ff; color: #4a3be0; }
+QPushButton[kind="nav"]:checked { background: #ffeef1; color: #e0193f; }
 QLineEdit, QComboBox { border-radius: 15px; padding: 7px 14px; }
 QListWidget#queue { border-radius: 16px; background: #ffffff; }
 QLabel[role="title"] { font-size: 19pt; font-weight: 700; }
 QLabel#cover { border-radius: 16px; }
+QLabel#bigCover {
+    border-radius: 32px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #ffb3c2, stop:1 #ffe3ea);
+}
+QLabel#smallCover { border-radius: 12px; }
+QPushButton[kind="play"] { background: @accent; color: #ffffff; }
+QPushButton[kind="play"]:hover { background: @accentHover; }
 """,
 )
 
@@ -145,6 +151,9 @@ _BENTO = Skin(
         "navHover": "#18181a",
         "rowHover": "#202023",
         "onAccent": "#10120a",
+        "segmentLow": "#c8f04a",
+        "segmentHigh": "#e4ff8a",
+        "segmentOff": "#2e2e32",
     },
     style="""
 QFrame#card { border-radius: 22px; border: 1px solid #222225; }
@@ -155,7 +164,23 @@ QLineEdit, QComboBox, QListWidget#queue { border-radius: 12px; }
 QLabel[role="trackTitle"] { font-size: 14pt; font-weight: 800; }
 QListWidget#queue, QPlainTextEdit { font-family: "Cascadia Mono", "Consolas", monospace; }
 QLabel#cover { border-radius: 16px; }
+QLabel#bigCover {
+    border-radius: 24px;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #c8f04a, stop:1 #1c1f12);
+    color: #0b0b0c;
+}
+QLabel#smallCover { border-radius: 10px; }
+QLabel[role="playerTitle"] { font-weight: 800; }
+QLabel[role="time"] { font-family: "Cascadia Mono", "Consolas", monospace; }
+QPushButton[kind="play"] { background: @accent; color: #0b0b0c; }
+QPushButton[kind="play"]:hover { background: @accentHover; }
+QLabel[role="cardTitle"] { font-size: 9pt; font-weight: 700; color: #8e8e93; }
+QLabel[role="queueNumber"], QLabel[role="queueTime"] {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+}
+QLabel[role="eyebrow"] { color: #8e8e93; }
 """,
+    decor=frozenset({"zero", "bars"}),
 )
 
 _HIFI = Skin(
@@ -183,6 +208,15 @@ _HIFI = Skin(
         "green": "#4cff7a",
         "amber": "#ffb43c",
         "red": "#ff5a4c",
+        "navIcon": "#e8d8bd",
+        "navIconOn": "#2a2a2c",
+        "checkIcon": "#2a2a2c",
+        "stopIcon": "#ffffff",
+        "roundIcon": "#2a2a2c",
+        "saveIcon": "#ffb43c",
+        "segmentLow": "#ffb43c",
+        "segmentHigh": "#ff8a1c",
+        "segmentOff": "#3d2a10",
     },
     style="""
 QWidget#sidebar {
@@ -225,18 +259,129 @@ QLineEdit, QPlainTextEdit, QListWidget#queue, QComboBox {
     background: #1a1006; color: #ffb43c; border: 2px solid #0b0b0c; border-radius: 6px;
     font-family: "Consolas", "Lucida Console", monospace; font-weight: 600;
 }
-QLabel[role="trackTitle"], QLabel[role="statusTitle"] {
+QLabel[role="trackTitle"], QLabel[role="statusTitle"], QLabel[role="playerTitle"],
+QLabel[role="time"] {
     color: #ffb43c; font-family: "Consolas", "Lucida Console", monospace; font-weight: 700;
 }
-QLabel#cover { border: 4px solid #0d0d0e; border-radius: 4px; }
+QLabel#cover, QLabel#bigCover, QLabel#smallCover { border: 4px solid #0d0d0e; border-radius: 4px; }
+QLabel#bigCover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #5a3a1a, stop:1 #1a1006);
+    color: #ffb43c;
+}
+QPushButton[kind="transport"] { color: #ffb43c; }
+QPushButton[kind="play"] {
+    color: #2a1500; border: 2px solid #1a1a1a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffb04a, stop:1 #e0700f);
+}
+QPushButton[kind="play"]:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffc066, stop:1 #ec801f);
+}
+QPushButton[kind="play"]:disabled { background: #3a3a3e; color: #77705f; }
 QSlider::groove:horizontal { height: 8px; background: #3a2a12; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: #ffb43c; border-radius: 2px; }
 QSlider::handle:horizontal {
     width: 14px; height: 18px; margin: -6px 0; border-radius: 3px; border: 1px solid #1a1a1a;
     background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #e4e6e9, stop:1 #8d9299);
 }
+QFrame#brandPlate, QFrame#hostCard {
+    border: 1px solid #111; border-radius: 6px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #eef0f2, stop:0.5 #b6bbc2, stop:1 #e2e4e8);
+}
+QFrame#brandPlate QLabel#appName { color: #1f1f21; font-size: 15pt; font-weight: 900; }
+QFrame#brandPlate QLabel#tagline { color: #3a3a3c; font-size: 7pt; font-weight: 800; }
+QFrame#hostCard QLabel[role="hostCaption"] { color: #4a4a4d; }
+QFrame#hostCard QLabel[role="hostName"] { color: #1f1f21; font-size: 10.5pt; font-weight: 800; }
+QWidget#sidebar QLabel[role="sideSection"] { color: #e8c99a; }
+QWidget#sidebar QPushButton[kind="nav"] {
+    color: #f0e0c4; padding: 12px 16px; border-radius: 6px; font-size: 10.5pt; font-weight: 800;
+    border: 1px solid rgba(0, 0, 0, 0.45); background: rgba(0, 0, 0, 0.22);
+}
+QWidget#sidebar QPushButton[kind="nav"]:hover { background: rgba(0, 0, 0, 0.35); color: #ffffff; }
+QWidget#sidebar QPushButton[kind="nav"]:checked {
+    color: #232325; border: 1px solid #111;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #eef0f2, stop:0.5 #b6bbc2, stop:1 #e2e4e8);
+}
+QWidget#sidebar QPushButton[kind="setup"] { color: #f0e0c4; background: transparent; border: none; }
+QWidget#sidebar QPushButton[kind="lang"] {
+    color: #d9c7a8; border: 1px solid rgba(0, 0, 0, 0.45); background: rgba(0, 0, 0, 0.22);
+    padding: 4px 10px; border-radius: 4px;
+}
+QWidget#sidebar QPushButton[kind="lang"]:checked { color: #ffb43c; background: rgba(0, 0, 0, 0.45); }
+QFrame#statusBar { background: #111112; border: 2px solid #0b0b0c; border-radius: 8px; }
+QFrame#statusBar QLabel[role="statusTitle"] {
+    color: #ece6da; font-family: "Segoe UI", sans-serif; font-size: 11pt; font-weight: 600;
+}
+QLabel[role="statusTag"] { font-size: 13pt; font-weight: 900; }
+QPushButton#botToggle[stop="true"] {
+    color: #ffffff; border: 1px solid #1a1a1a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ef5a4a, stop:1 #b82618);
+}
+QPushButton#botToggle[stop="true"]:hover {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ff6b5b, stop:1 #c93524);
+}
+QFrame#hero {
+    border-radius: 8px; border: 1px solid #45454a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #343437, stop:1 #222224);
+}
+QFrame#lcd, QLabel[role="lcdValue"] {
+    border: 3px solid #0b0b0c; border-radius: 8px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2c1c07, stop:1 #150d03);
+}
+QLabel[role="lcdLine"], QLabel[role="lcdValue"], QLabel[role="queueNumber"],
+QLabel[role="queueTitle"], QLabel[role="queueTime"], QListWidget#playerQueue QLabel[role="muted"] {
+    color: #ffb43c; font-family: "Consolas", "Lucida Console", monospace; font-weight: 700;
+}
+QListWidget#playerQueue QLabel[role="muted"] { color: #c98a2e; font-weight: 600; }
+QLabel[role="lcdLine"] { font-size: 10.5pt; }
+QLabel[role="lcdValue"] { font-size: 15pt; }
+QLabel[role="queueTitle"], QLabel[role="queueNumber"], QLabel[role="queueTime"] { font-size: 11pt; }
+QLabel[role="playerTitle"][hero="true"] { font-size: 28pt; font-weight: 800; }
+QLabel[role="time"] { font-size: 12pt; }
+QLabel[role="deckCaption"] { color: #9d927e; font-size: 8pt; font-weight: 800; }
+QLabel[role="cardTitle"] { color: #ece6da; font-size: 10pt; font-weight: 800; }
+QListWidget#playerQueue {
+    border: 3px solid #0b0b0c; border-radius: 8px; padding: 8px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #24180a, stop:1 #130c04);
+}
+QListWidget#playerQueue::item { border-radius: 4px; }
+QListWidget#playerQueue::item:selected, QListWidget#playerQueue::item:hover { background: #4a3210; }
+QPushButton[kind="key"] { border-radius: 5px; padding: 0; }
+QPushButton[kind="tab"] {
+    color: #2a2a2c; padding: 7px 18px; border: 1px solid #1a1a1a; border-radius: 5px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e4e6e9, stop:0.5 #a9aeb5, stop:1 #e4e6e9);
+}
+QPushButton[kind="tab"]:checked {
+    color: #2a1500;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #ffb04a, stop:1 #e0700f);
+}
+QPushButton[kind="round"] {
+    border-radius: 5px; padding: 0; border: 1px solid #1a1a1a;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e4e6e9, stop:0.5 #a9aeb5, stop:1 #e4e6e9);
+}
+QPushButton[kind="link"] { color: #ffb43c; font-weight: 800; }
+QPushButton[kind="link"]:hover { color: #ffd08a; }
+QLineEdit#searchField { font-size: 11pt; padding: 12px 14px; border-width: 3px; }
+QLineEdit#searchField:focus { border-color: #5a3a10; }
 """,
     side_art="hifi-side.png",
+    tagline="STEREO MUSIC DECK",
+    status_tags=("ON AIR", "OFF AIR"),
+    decor=frozenset(
+        {
+            "upper",
+            "plate",
+            "led",
+            "screws",
+            "lcd",
+            "glow",
+            "vu",
+            "segments",
+            "knob",
+            "remaining",
+            "no_chip",
+            "keys",
+        }
+    ),
 )
 
 _SYNTH = Skin(
@@ -267,6 +412,9 @@ _SYNTH = Skin(
         "scrollHover": "#5a2fa0",
         "inputDisabled": "#0a0418",
         "inputDisabledBorder": "#2a1450",
+        "segmentLow": "#05d9e8",
+        "segmentHigh": "#b537f2",
+        "segmentOff": "#2a1450",
     },
     style="""
 QWidget#page, QWidget#root {
@@ -294,9 +442,24 @@ QPushButton[kind="nav"]:checked {
 }
 QPushButton[kind="lang"]:checked { background: transparent; color: #ff2a6d; }
 QLineEdit, QComboBox { border: none; border-bottom: 2px solid #05d9e8; border-radius: 0; }
-QLabel#appName, QLabel[role="title"], QLabel[role="statusTitle"], QLabel[role="trackTitle"] {
+QLabel#appName, QLabel[role="title"], QLabel[role="statusTitle"], QLabel[role="trackTitle"],
+QLabel[role="playerTitle"] {
     font-style: italic; font-weight: 900; color: #ff7ad9;
 }
+QLabel[role="playerTitle"] { font-size: 22pt; }
+QLabel[role="eyebrow"] { color: #ff2a6d; }
+QLabel[role="chip"] { border: 1px solid #b537f2; color: #ff7ad9; }
+QLabel[role="time"] { color: #05d9e8; font-family: "Consolas", monospace; font-weight: 700; }
+QPushButton[kind="transport"] { color: #05d9e8; }
+QPushButton[kind="play"] {
+    color: #ffffff; border: 3px solid #3a2a5a;
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #ff2a6d, stop:1 #b537f2);
+}
+QPushButton[kind="play"]:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #ff4d86, stop:1 #c55cf5);
+}
+QPushButton[kind="play"]:disabled { background: transparent; color: #6b5a8a; }
+QPushButton[kind="transport"]:disabled { color: #4a3a6a; }
 QLabel[role="cardTitle"] { font-style: italic; font-weight: 800; color: #05d9e8; }
 QLabel[role="trackTitle"] { font-size: 15pt; }
 QSlider::groove:horizontal { height: 4px; background: #2a1450; }
@@ -308,16 +471,39 @@ QSlider::handle:horizontal {
     margin: -6px 0; border-radius: 8px;
 }
 QLabel#cover { border: 1px solid #05d9e8; border-radius: 4px; }
+QLabel#bigCover {
+    border: 2px solid #ff2a6d; border-radius: 4px;
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #2a0b4a, stop:0.55 #b537f2, stop:0.56 #ff2a6d, stop:1 #120526);
+}
+QLabel#smallCover { border: 1px solid #b537f2; border-radius: 3px; }
+QFrame#hero { background-color: #0d0221; border: 1px solid #ff2a6d; border-radius: 6px; }
+QLabel#tagline { color: #05d9e8; font-size: 7pt; font-weight: 800; }
+QLabel[role="sideSection"] { color: #05d9e8; }
+QLabel[role="queueNumber"] { color: #7d6aa6; font-family: "Consolas", monospace; }
+QLabel[role="queueTime"] { color: #05d9e8; font-family: "Consolas", monospace; font-weight: 700; }
+QPushButton[kind="link"] { color: #ff2a6d; }
+QPushButton[kind="link"]:hover { color: #ff7ad9; }
+QPushButton[kind="tab"] { border: none; border-radius: 0; color: #b9a6dd; background: transparent; }
+QPushButton[kind="tab"]:checked { color: #ff2a6d; border-bottom: 2px solid #ff2a6d; }
+QComboBox#channelPick {
+    border: 1px solid #05d9e8; border-radius: 16px; padding-left: 10px; min-width: 76px;
+    padding-right: 10px; color: #05d9e8; font-weight: 700;
+}
+QComboBox#channelPick::drop-down { width: 0px; border: none; }
+QComboBox#channelPick::down-arrow { image: none; width: 0px; }
 """,
     side_art="synthwave-side.png",
     head_art="synthwave-head.png",
+    hero_art="synthwave-hero.png",
+    tagline="RETRO WAVE EDITION",
+    status_tags=("ONLINE", "OFFLINE"),
+    decor=frozenset({"upper", "bars", "no_chip", "sunset", "zero", "mark"}),
 )
 
 # The skins in the order the picker lists them; None is the usual look.
 SKINS: dict[str, Skin | None] = {
     STANDARD: None,
     "stage": _SCENE,
-    "discord": _DISCORD,
     "air": _AIR,
     "bento": _BENTO,
     "hifi": _HIFI,

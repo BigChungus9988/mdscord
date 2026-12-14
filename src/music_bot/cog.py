@@ -3,6 +3,7 @@
 import asyncio
 import logging
 import math
+import re
 import time
 from collections import defaultdict
 from typing import TYPE_CHECKING
@@ -35,6 +36,32 @@ _NOTHING_PLAYING = "Nothing is playing right now."
 _NO_PREVIOUS = "There is no previous track yet."
 _TRACK_GONE = "That track is no longer in the queue."
 
+# Links sent to the bot in a direct message, or on a server with the bot mentioned.
+_LINK_RE = re.compile(r"<?(https?://[^\s<>]+)>?", re.IGNORECASE)
+# A message adds at most this many links (a playlist link counts as one).
+LINKS_PER_MESSAGE = 5
+# The bot's answer in the chat when chat posts are off: a reaction on the message.
+QUEUED_REACTION = "🎶"
+FAILED_REACTION = "⚠️"
+
+
+def find_links(text: str) -> list[str]:
+    """The web links in a chat message, without <>, formatting and trailing punctuation."""
+    links: list[str] = []
+    for match in _LINK_RE.finditer(text):
+        # Also the marks of Discord's **bold**, ||spoiler||, ~~strike~~ and `code` after it.
+        link = match.group(1).rstrip(".,;:!?)]}'\"*|~`")
+        if is_url(link) and link not in links:
+            links.append(link)
+    return links[:LINKS_PER_MESSAGE]
+
+
+def sign(tracks: list[Track], name: str) -> list[Track]:
+    """Mark who added these tracks, for the window's queue and history."""
+    for track in tracks:
+        track.added_by = name
+    return tracks
+
 
 def track_info(track: Track) -> TrackInfo:
     return TrackInfo(
@@ -45,6 +72,7 @@ def track_info(track: Track) -> TrackInfo:
         uploader=track.uploader or "",
         thumbnail=track.thumbnail or "",
         is_live=track.is_live,
+        added_by=track.added_by,
     )
 
 
@@ -185,7 +213,7 @@ class MusicCog(commands.Cog):
             )
 
         await interaction.response.defer(thinking=True, ephemeral=self._quiet)
-        tracks = await self.bot.resolver.search(query, requester_id=member.id)
+        tracks = sign(await self.bot.resolver.search(query, requester_id=member.id), member.name)
         player = await self._connect(guild, channel)
         if isinstance(interaction.channel, discord.abc.Messageable):
             player.text_channel = interaction.channel
@@ -425,6 +453,7 @@ class MusicCog(commands.Cog):
                     uploader=info.uploader or None,
                     thumbnail=info.thumbnail or None,
                     is_live=info.is_live,
+                    added_by=self._window_name,
                 )
                 for info in request.tracks
                 if is_url(info.url)
@@ -435,7 +464,142 @@ class MusicCog(commands.Cog):
         query = request.query.strip()
         if not query:
             raise MusicError(t("Paste a link or type a song name."))
-        return await self.bot.resolver.search(query, requester_id=REMOTE_REQUESTER)
+        tracks = await self.bot.resolver.search(query, requester_id=REMOTE_REQUESTER)
+        return sign(tracks, self._window_name)
+
+    @property
+    def _window_name(self) -> str:
+        """Who adds from the window: the name typed in the program (empty until then)."""
+        return self.bot.settings.display_host_name
+
+    # ----- links in messages -----
+
+    async def queue_from_message(self, message: discord.Message) -> str | None:
+        """Queue the links in a direct message, or in a server message that mentions the bot.
+
+        None when the message is not for the bot; otherwise what happened, for the log.
+        """
+        me = self.bot.user
+        if (
+            me is None
+            or message.author.bot
+            or not self.bot.settings.message_links
+            or not (message.guild is None or self._mentions_me(message, me))
+        ):
+            return None
+        links = find_links(message.content)
+        if not links:
+            return None
+        player, channel = self._target_for(message)
+        tracks: list[Track] = []
+        problems: list[MusicError] = []
+        for link in links:
+            try:
+                tracks += await self.bot.resolver.search(link, requester_id=message.author.id)
+            except MusicError as e:  # one bad link must not lose the others
+                log.info("Link %s from %s not queued: %s", link, message.author.name, e)
+                problems.append(e)
+        if not tracks:
+            raise problems[0]
+        sign(tracks, message.author.name)
+        if player is None:
+            if channel is None:  # _target_for raises before this
+                raise MusicError(t("Join a voice channel first."))
+            player = await self._connect(channel.guild, channel)
+            if message.guild is not None and player.text_channel is None:
+                player.text_channel = message.channel  # where it was asked, as with /play
+        started = not player.is_busy
+        added = player.enqueue(tracks)
+        if added == 0:
+            raise MusicError(t("The queue is full. Listen to it or clear it with /stop."))
+        if not started:
+            await player.announce(
+                self._enqueued_text(tracks, added, started=False, queue_size=len(player.queue))
+            )
+        if message.guild is None:  # a direct message: tell the sender where the tracks are
+            return self._direct_answer(
+                tracks, added, started=started, queue_size=len(player.queue), skipped=len(problems)
+            )
+        text = self._enqueued_text(tracks, added, started=started, queue_size=len(player.queue))
+        if problems:
+            text += "\n" + t(
+                "⚠️ Links not added: {count}. {error}", count=len(problems), error=problems[0]
+            )
+        return text
+
+    @staticmethod
+    def _direct_answer(
+        tracks: list[Track], added: int, *, started: bool, queue_size: int, skipped: int
+    ) -> str:
+        """The answer to links sent in a direct message: where in the queue they went.
+
+        One track: its place (or that it plays now). Several: how many and which places.
+        """
+        first = queue_size - added + 1  # the queue's first track is the one that starts
+        if added == 1:
+            title = discord.utils.escape_markdown(tracks[0].title)
+            if started:
+                text = t("Playing now: {title}", title=title)
+            else:
+                text = t("Added at place {position}: {title}", position=first, title=title)
+        elif started:
+            text = t("Tracks added: {count}, the first one is playing now", count=added)
+        else:
+            text = t(
+                "Tracks added: {count}, places {first}–{last}",
+                count=added,
+                first=first,
+                last=queue_size,
+            )
+        if added < len(tracks):
+            text += t(" ({value} more didn't fit: the queue is full)", value=len(tracks) - added)
+        if skipped:
+            text += t(", links skipped: {count}", count=skipped)
+        return text
+
+    @staticmethod
+    def _mentions_me(message: discord.Message, me: discord.abc.User) -> bool:
+        """The bot itself is mentioned (not @everyone), or its own role."""
+        if any(user.id == me.id for user in message.mentions):
+            return True
+        own_role = message.guild.self_role if message.guild is not None else None
+        return own_role is not None and own_role in message.role_mentions
+
+    def _target_for(
+        self, message: discord.Message
+    ) -> tuple[GuildPlayer | None, discord.VoiceChannel | None]:
+        """Where the links go: the bot's player, or the sender's voice channel to join.
+
+        On a server: the bot's player there, else the sender's voice channel. In a direct
+        message: the server where the sender is in a voice channel (the bot's player there, or
+        that channel), else the one player that runs.
+        """
+        author_id = message.author.id
+        if message.guild is not None:
+            player = self.players.get(message.guild.id)
+            if player is not None and not player.closed:
+                return player, None
+            voice = getattr(message.author, "voice", None)
+            return None, self._joinable(voice.channel if voice is not None else None)
+        for guild in self.bot.guilds:
+            for channel in guild.voice_channels:
+                if author_id in channel.voice_states:
+                    player = self.players.get(guild.id)
+                    if player is not None and not player.closed:
+                        return player, None
+                    return None, self._joinable(channel)
+        running = [player for player in self.players.values() if not player.closed]
+        if len(running) == 1:
+            return running[0], None
+        raise MusicError(t("Join a voice channel first."))
+
+    @staticmethod
+    def _joinable(channel: object) -> discord.VoiceChannel:
+        if channel is None:
+            raise MusicError(t("Join a voice channel first."))
+        if not isinstance(channel, discord.VoiceChannel):
+            raise MusicError(t("Stage channels are not supported, join a regular voice channel."))
+        return channel
 
     async def _remote_play(self, request: RemoteRequest) -> str:
         if not request.tracks and not request.query.strip():
@@ -475,6 +639,36 @@ class MusicCog(commands.Cog):
         )
 
     # ----- events -----
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message) -> None:
+        try:
+            done = await self.queue_from_message(message)
+        except MusicError as e:
+            log.info("Link from %s not queued: %s", message.author.name, e)
+            await self._answer(message, f"⚠️ {e}", FAILED_REACTION)
+            return
+        except Exception:
+            log.exception("Link from %s failed", message.author.name)
+            await self._answer(
+                message, t("Something went wrong. See the bot logs for details."), FAILED_REACTION
+            )
+            return
+        if done is not None:
+            where = "a direct message" if message.guild is None else "a mention"
+            log.info("Queued from %s by %s: %s", where, message.author.name, done)
+            await self._answer(message, done, QUEUED_REACTION)
+
+    async def _answer(self, message: discord.Message, text: str, reaction: str) -> None:
+        """A reply in a direct message or with chat posts on; otherwise only a reaction, so the
+        bot writes nothing on servers."""
+        try:
+            if message.guild is None or self.bot.settings.chat_messages:
+                await message.reply(text, mention_author=False, suppress_embeds=True)
+            else:
+                await message.add_reaction(reaction)
+        except discord.HTTPException as e:
+            log.info("Could not answer %s: %s", message.author.name, e)
 
     @commands.Cog.listener()
     async def on_voice_state_update(

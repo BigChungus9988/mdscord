@@ -31,6 +31,8 @@ Action = Literal[
 ]
 ACTIONS: frozenset[str] = frozenset(get_args(Action))
 
+# A Discord username is at most 32 characters; the window's name is kept short too.
+ADDED_BY_LIMIT = 40
 # The bot rewrites the state at least this often while it runs; older state means it is gone.
 STATE_REFRESH_SECONDS = 5.0
 STATE_STALE_SECONDS = 15.0
@@ -51,6 +53,7 @@ class TrackInfo:
     uploader: str = ""
     thumbnail: str = ""
     is_live: bool = False
+    added_by: str = ""  # a Discord username, or the name typed in the window
 
 
 @dataclass(frozen=True)
@@ -154,6 +157,7 @@ def _track_from(item: object) -> TrackInfo | None:
             uploader=str(data.get("uploader") or ""),
             thumbnail=str(data.get("thumbnail") or ""),
             is_live=bool(data.get("is_live", False)),
+            added_by=str(data.get("added_by") or "")[:ADDED_BY_LIMIT],
         )
     except KeyError, TypeError, ValueError:
         return None

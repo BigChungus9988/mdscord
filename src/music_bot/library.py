@@ -44,6 +44,7 @@ def _keep(track: TrackInfo) -> TrackInfo:
         uploader=track.uploader,
         thumbnail=track.thumbnail,
         is_live=track.is_live,
+        added_by=track.added_by,
     )
 
 

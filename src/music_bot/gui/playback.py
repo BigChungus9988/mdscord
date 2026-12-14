@@ -8,11 +8,27 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QDropEvent, QKeyEvent, QMouseEvent, QPixmap, QResizeEvent, QWheelEvent
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QDropEvent,
+    QEnterEvent,
+    QIcon,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPaintEvent,
+    QPalette,
+    QPixmap,
+    QPolygonF,
+    QResizeEvent,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QBoxLayout,
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -28,8 +44,10 @@ from PySide6.QtWidgets import (
 
 from ..i18n import t
 from ..remote import Action, Mailbox, RemoteReply, RemoteRequest, RemoteState, TrackInfo
+from . import decor as drawn
+from . import icons, theme
 from .covers import CoverLoader, is_web_address
-from .widgets import Card, ResultLabel, button, label
+from .widgets import Card, ResultLabel, button, label, restyle
 
 # How often the card looks at what the bot reports, and how long it waits for an answer.
 POLL_MS = 500
@@ -39,11 +57,37 @@ OTHER_HOST_HINT = (
     "This works on the computer that plays the music. From here, use /play in Discord."
 )
 COVER_SIZE = 72
+# The friends' window shows the player large: a big cover, and small ones in the queue.
+PLAYER_COVER_SIZE = 220
+# The deck's cover is smaller, leaving room for the display and the VU meters.
+DECK_COVER_SIZE = 184
+QUEUE_COVER_SIZE = 40
+PLAYER_TRACK_WIDTH = 640
+# The wide player look needs at least this much width; narrower, it is one column.
+PLAYER_WIDE_MIN = 760
+# The deck (an amber display and VU meters beside the cover) needs more.
+DECK_WIDE_MIN = 900
+# Queue covers are asked for this many rows at most.
+QUEUE_COVERS = 20
 # The queue list grows with the queue up to this many rows, then scrolls.
 QUEUE_VISIBLE_ROWS = 8
+# While the volume slider is dragged, the bot hears the new level this often, so that the
+# sound follows the hand. The slider keeps showing what was picked until the bot reports it,
+# or for this long at most (another change, such as /volume in Discord, wins after that).
+VOLUME_SEND_MS = 120
+VOLUME_HOLD_SECONDS = 3.0
 
 _PLAY_ACTIONS = ("play_now", "enqueue", "search")
 _CONTROL_ACTIONS = ("toggle_pause", "next", "previous")
+
+
+def added_by(track: TrackInfo) -> str:
+    """'added by Петя', or empty when nobody is named (an older bot, a nameless window)."""
+    return t("added by {name}", name=track.added_by) if track.added_by else ""
+
+
+def joined(*parts: str) -> str:
+    return " · ".join(part for part in parts if part)
 
 
 def clock(seconds: float) -> str:
@@ -57,6 +101,71 @@ def track_length(track: TrackInfo) -> str:
     if track.is_live:
         return t("Live")
     return clock(track.duration) if track.duration else ""
+
+
+def square(picture: QPixmap, size: int) -> QPixmap:
+    """The picture filled into a size x size square, cut from the middle (thumbnails are wide)."""
+    picture = picture.scaled(
+        QSize(size, size),
+        Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    x = (picture.width() - size) // 2
+    y = (picture.height() - size) // 2
+    return picture.copy(x, y, size, size)
+
+
+def transport_icon(shape: str, color: QColor, size: int, disabled: QColor | None = None) -> QIcon:
+    """A drawn play, pause, previous or next sign: the same on every computer, unlike the
+    ⏮ ⏸ ⏭ characters, which some fonts draw tiny. `disabled` is its color when greyed out."""
+    icon = QIcon(_sign(shape, color, size))
+    if disabled is not None:
+        icon.addPixmap(_sign(shape, disabled, size), QIcon.Mode.Disabled)
+    return icon
+
+
+def _sign(shape: str, color: QColor, size: int) -> QPixmap:
+    scale = 2  # sharp on high-DPI screens too
+    side = size * scale
+    pixmap = QPixmap(side, side)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(color)
+
+    def triangle(left: float, right: float, *, pointing_right: bool) -> None:
+        tip, base = (right, left) if pointing_right else (left, right)
+        painter.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(side * base, side * 0.18),
+                    QPointF(side * tip, side * 0.5),
+                    QPointF(side * base, side * 0.82),
+                ]
+            )
+        )
+
+    def bar(left: float, width: float) -> None:
+        radius = side * width * 0.3
+        painter.drawRoundedRect(
+            QRectF(side * left, side * 0.18, side * width, side * 0.64), radius, radius
+        )
+
+    if shape == "play":
+        triangle(0.26, 0.84, pointing_right=True)
+    elif shape == "pause":
+        bar(0.24, 0.18)
+        bar(0.58, 0.18)
+    elif shape == "next":
+        triangle(0.16, 0.7, pointing_right=True)
+        bar(0.7, 0.12)
+    else:  # previous
+        bar(0.18, 0.12)
+        triangle(0.3, 0.84, pointing_right=False)
+    painter.end()
+    pixmap.setDevicePixelRatio(scale)
+    return pixmap
 
 
 def detect_move(before: list[str], after: list[str]) -> tuple[int, int] | None:
@@ -118,10 +227,14 @@ class PickSlider(QSlider):
         Qt.Key.Key_End,
     )
 
-    def __init__(self) -> None:
+    def __init__(self, painted: str = "") -> None:
         super().__init__(Qt.Orientation.Horizontal)
         self._dragging = False
+        # "segments" or "bars": drawn by decor.paint_segments instead of the style sheet.
+        self.painted = painted
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        if painted:
+            self.setMinimumHeight(22 if painted == "segments" else 30)
 
     @property
     def dragging(self) -> bool:
@@ -135,6 +248,9 @@ class PickSlider(QSlider):
             self.blockSignals(False)
 
     def value_at(self, x: float) -> int:
+        if self.painted:
+            share = max(0.0, min(x / max(1, self.width()), 1.0))
+            return self.minimum() + round(share * (self.maximum() - self.minimum()))
         option = QStyleOptionSlider()
         self.initStyleOption(option)
         style = self.style()
@@ -182,28 +298,94 @@ class PickSlider(QSlider):
         if event.key() in self._KEYS and not event.isAutoRepeat():
             self.picked.emit(self.value())
 
+    def paintEvent(self, event: QPaintEvent) -> None:
+        if not self.painted:
+            super().paintEvent(event)
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        drawn.paint_segments(self, painter, bars=self.painted == "bars")
+        painter.end()
+
 
 class QueueRow(QWidget):
-    """One track waiting in the queue: its number, title and length, and a remove button."""
+    """One track waiting in the queue: its number, title and length, and a remove button.
 
-    def __init__(self, number: int, track: TrackInfo) -> None:
+    In the player look it also has a small cover and the uploader under the title; the grip
+    and the remove button show while the mouse is over the row.
+    """
+
+    def __init__(self, number: int, track: TrackInfo, *, cover: bool = False) -> None:
         super().__init__()
         self.track = track
+        self.player = cover
+        lcd = cover and theme.decor("lcd")
+        zero = lcd or (cover and theme.decor("zero"))
         row = QHBoxLayout(self)
         row.setContentsMargins(6, 3, 2, 3)
-        row.setSpacing(8)
-        grip = label("≡", role="muted", wrap=False)
-        grip.setToolTip(t("Drag to reorder"))
-        row.addWidget(grip)
-        self.number = label(f"{number}.", role="muted", wrap=False)
-        row.addWidget(self.number)
-        self.title = ElidedLabel(track.title)
-        row.addWidget(self.title, stretch=1)
-        self.length = label(track_length(track), role="muted", wrap=False)
+        row.setSpacing(10 if cover else 8)
+        self.grip = label("≡", role="muted", wrap=False)
+        self.grip.setToolTip(t("Drag to reorder"))
+        self.number = label(
+            f"{number:02d}" if zero else (str(number) if cover else f"{number}."),
+            role="queueNumber" if cover else "muted",
+            wrap=False,
+        )
+        self.cover: QLabel | None = None
+        if cover:
+            # The number and the grip share one place: the grip shows while the mouse is over.
+            spot = QWidget()
+            spot_box = QHBoxLayout(spot)
+            spot_box.setContentsMargins(0, 0, 0, 0)
+            spot_box.addWidget(self.number, alignment=Qt.AlignmentFlag.AlignCenter)
+            spot_box.addWidget(self.grip, alignment=Qt.AlignmentFlag.AlignCenter)
+            spot.setFixedWidth(self.number.fontMetrics().horizontalAdvance("000") + 6)
+            self.grip.hide()
+            row.addWidget(spot)
+            self.cover = QLabel("♪")
+            self.cover.setObjectName("smallCover")
+            self.cover.setFixedSize(QUEUE_COVER_SIZE, QUEUE_COVER_SIZE)
+            self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            row.addWidget(self.cover)
+        else:
+            row.addWidget(self.grip)
+            row.addWidget(self.number)
+        names = QVBoxLayout()
+        names.setSpacing(0)
+        title = track.title.upper() if lcd else track.title
+        self.title = ElidedLabel(title, role="queueTitle" if cover else None)
+        names.addWidget(self.title)
+        # Under the title: the uploader (in the player look) and who added the track.
+        under = joined(track.uploader if cover else "", added_by(track))
+        self.under: ElidedLabel | None = None
+        if under:
+            self.under = ElidedLabel(under.upper() if lcd else under, role="muted")
+            names.addWidget(self.under)
+        row.addLayout(names, stretch=1)
+        self.length = label(track_length(track), role="queueTime" if cover else "muted", wrap=False)
         row.addWidget(self.length)
         self.remove = button("×", kind="icon")
         self.remove.setToolTip(t("Remove from the queue"))
         row.addWidget(self.remove)
+        if cover:
+            keep = self.remove.sizePolicy()
+            keep.setRetainSizeWhenHidden(True)
+            self.remove.setSizePolicy(keep)
+            self.remove.hide()
+
+    def enterEvent(self, event: QEnterEvent) -> None:
+        super().enterEvent(event)
+        if self.player:
+            self.number.hide()
+            self.grip.show()
+            self.remove.show()
+
+    def leaveEvent(self, event: QEvent) -> None:
+        super().leaveEvent(event)
+        if self.player:
+            self.grip.hide()
+            self.number.show()
+            self.remove.hide()
 
 
 class QueueList(QListWidget):
@@ -240,9 +422,24 @@ class _Pending:
 
 class PlaybackPanel(Card):
     changed = Signal()  # what it shows changed: the tray menu follows it
+    save_requested = Signal()  # "Save as playlist" over the queue (in the player look)
 
-    def __init__(self, runtime_dir: Path, covers: CoverLoader | None = None) -> None:
-        super().__init__(t("Playback"))
+    def __init__(
+        self,
+        runtime_dir: Path,
+        covers: CoverLoader | None = None,
+        *,
+        player: bool = False,
+        wide: bool = False,
+    ) -> None:
+        # `player`: the look of a music app, with a big cover and the queue and the search field
+        # in cards of their own. `wide`: with room enough, the cover beside the track and the
+        # cards in two columns (the main window); otherwise one centered column.
+        super().__init__(None if player else t("Playback"))
+        self.player = player
+        self.wide = player and wide
+        self._cover_size = PLAYER_COVER_SIZE if player else COVER_SIZE
+        self._queue_covers: dict[str, list[QLabel]] = {}
         self.mailbox = Mailbox(runtime_dir)
         self.covers = covers or CoverLoader()
         self.covers.loaded.connect(self._cover_loaded)
@@ -253,19 +450,31 @@ class PlaybackPanel(Card):
         self._pending: dict[str, _Pending] = {}
         self._cover_url = ""
         self._seek_target: float | None = None
+        # The volume the user picked, shown until the bot reports it (see VOLUME_HOLD_SECONDS).
+        self._volume_target: int | None = None
+        self._volume_target_at = 0.0
+        self._volume_sent: int | None = None
+        self._volume_timer = QTimer(self)
+        self._volume_timer.setSingleShot(True)
+        self._volume_timer.setInterval(VOLUME_SEND_MS)
+        self._volume_timer.timeout.connect(self._send_volume)
         self._queue: list[TrackInfo] = []  # what the queue list shows, in its order
         # After the bot changed the queue for us, its report from before that is out of date.
         self._queue_changed_at = 0.0
         self._results: tuple[TrackInfo, ...] = ()
+        self._lcd = False  # the skin shows the track on an amber display (set by _build_player)
 
         self.now_line = label(role="muted")
-        self.body.addWidget(self.now_line)
-        self._build_track_card()
-        self._build_controls()
-        self._build_search()
         self.result = ResultLabel()
-        self.body.addWidget(self.result)
-        self._build_queue()
+        if player:
+            self._build_player()
+        else:
+            self.body.addWidget(self.now_line)
+            self._build_track_card()
+            self._build_controls()
+            self._build_search(self.body)
+            self.body.addWidget(self.result)
+            self._build_queue(self.body)
         self._draw_queue()
 
         self._timer = QTimer(self)
@@ -313,9 +522,7 @@ class PlaybackPanel(Card):
         layout.addLayout(progress)
         self.body.addWidget(self.track_card)
 
-    def _build_controls(self) -> None:
-        controls = QHBoxLayout()
-        controls.setSpacing(8)
+    def _make_controls(self) -> None:
         self.previous = button("⏮")
         self.previous.setToolTip(t("Previous"))
         self.previous.clicked.connect(lambda: self._send("previous"))
@@ -325,27 +532,288 @@ class PlaybackPanel(Card):
         self.next = button("⏭")
         self.next.setToolTip(t("Next"))
         self.next.clicked.connect(lambda: self._send("next"))
+        self.speaker = label("🔊", wrap=False)
+        self.speaker.setToolTip(t("Volume"))
+        self.volume: PickSlider | drawn.Knob
+        if self.player and theme.decor("knob"):
+            self.volume = drawn.Knob()
+        else:
+            self.volume = PickSlider("bars" if self.player and theme.decor("bars") else "")
+            self.volume.setMinimumWidth(90)
+        self.volume.setRange(0, 100)
+        self.volume.setValue(100)
+        self.volume.setToolTip(t("Volume"))
+        self.volume.valueChanged.connect(self._volume_moved)
+        self.volume.picked.connect(self._volume_picked)
+        self.volume_label = label("100%", role="muted", wrap=False)
+        self.volume_label.setMinimumWidth(self.volume_label.fontMetrics().horizontalAdvance("100%"))
+
+    def _build_controls(self) -> None:
+        self._make_controls()
+        controls = QHBoxLayout()
+        controls.setSpacing(8)
         for widget in (self.previous, self.pause, self.next):
             widget.setMinimumHeight(36)
             controls.addWidget(widget)
         controls.addSpacing(10)
-        speaker = label("🔊", wrap=False)
-        speaker.setToolTip(t("Volume"))
-        controls.addWidget(speaker)
-        self.volume = PickSlider()
-        self.volume.setRange(0, 100)
-        self.volume.setValue(100)
-        self.volume.setMinimumWidth(90)
-        self.volume.setToolTip(t("Volume"))
-        self.volume.valueChanged.connect(lambda value: self.volume_label.setText(f"{value}%"))
-        self.volume.picked.connect(self._volume_picked)
+        controls.addWidget(self.speaker)
         controls.addWidget(self.volume, stretch=1)
-        self.volume_label = label("100%", role="muted", wrap=False)
-        self.volume_label.setMinimumWidth(self.volume_label.fontMetrics().horizontalAdvance("100%"))
         controls.addWidget(self.volume_label)
         self.body.addLayout(controls)
 
-    def _build_search(self) -> None:
+    def _build_player(self) -> None:
+        """The player look: a big cover, the track, round controls, the queue and Add music.
+
+        It has two arrangements (see `_arrange`): a column with everything centered, and, with
+        `wide` and room enough, the cover beside the track and the cards in two columns. A skin
+        can ask for more (skins.DECOR): an amber display, VU meters, a knob, square keys.
+        """
+        self.setObjectName("player")
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(16)
+        self._lcd = theme.decor("lcd")
+        if self._lcd:
+            self._cover_size = DECK_COVER_SIZE
+
+        self.cover = QLabel("♪")
+        self.cover.setObjectName("bigCover")
+        self.cover.setFixedSize(self._cover_size, self._cover_size)
+        self.cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        # Above the title in the wide look: "Now playing" and the voice channel.
+        self.eyebrow = QWidget()
+        eyebrow = QHBoxLayout(self.eyebrow)
+        eyebrow.setContentsMargins(0, 0, 0, 0)
+        eyebrow.setSpacing(12)
+        mark = "▶ " if theme.decor("mark") else ""
+        self.playing_label = label(mark + t("Now playing").upper(), role="eyebrow", wrap=False)
+        eyebrow.addWidget(self.playing_label)
+        self.channel_chip = label("", role="chip", wrap=False)
+        self.channel_chip.hide()  # shown by _show_track when the skin names the channel there
+        eyebrow.addWidget(self.channel_chip)
+        eyebrow.addStretch(1)
+
+        self.track_card = QWidget()
+        layout = QVBoxLayout(self.track_card)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        self.title = ElidedLabel(role="playerTitle")
+        self.uploader = ElidedLabel(role="lcdLine" if self._lcd else "muted")
+        # The display: on its own amber screen in the deck, plain text otherwise.
+        self.lcd_line = label("", role="lcdLine", wrap=False)
+        self.lcd = QFrame()
+        self.lcd.setObjectName("lcd" if self._lcd else "trackText")
+        text = QVBoxLayout(self.lcd)
+        text.setSpacing(4)
+        if self._lcd:
+            text.setContentsMargins(20, 12, 20, 14)
+            text.addWidget(self.lcd_line)
+            for glowing in (self.lcd_line, self.title, self.uploader):
+                drawn.glow(glowing, theme.ACCENT)
+        else:
+            text.setContentsMargins(0, 0, 0, 0)
+            text.addWidget(self.lcd_line)
+            self.lcd_line.hide()
+        text.addWidget(self.title)
+        text.addWidget(self.uploader)
+        top = QHBoxLayout()
+        top.setSpacing(16)
+        top.addWidget(self.lcd, stretch=1)
+        # Two VU meters beside the display; they follow the rhythm, not the sound (see decor).
+        self.meters = QWidget()
+        meters = QVBoxLayout(self.meters)
+        meters.setContentsMargins(0, 0, 0, 0)
+        meters.setSpacing(6)
+        pair = QHBoxLayout()
+        pair.setSpacing(10)
+        self.vu = (drawn.VuMeter("L", 1), drawn.VuMeter("R", 2))
+        for meter in self.vu:
+            pair.addWidget(meter)
+        meters.addLayout(pair)
+        meters.addWidget(
+            label("STEREO", role="deckCaption", wrap=False), alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+        meters.addStretch(1)
+        top.addWidget(self.meters)
+        self.meters.setVisible(theme.decor("vu"))
+        layout.addLayout(top)
+        layout.addSpacing(14 if self._lcd else 10)
+        self.seek = PickSlider("segments" if theme.decor("segments") else "")
+        self.seek.setObjectName("seek")
+        self.seek.setToolTip(t("Click or drag to jump in the track"))
+        self.seek.valueChanged.connect(self._seek_dragged)
+        self.seek.picked.connect(self._seek_picked)
+        layout.addWidget(self.seek)
+        times = QHBoxLayout()
+        self.elapsed = label("0:00", role="time", wrap=False)
+        times.addWidget(self.elapsed)
+        times.addStretch(1)
+        self.total = label("0:00", role="time", wrap=False)
+        times.addWidget(self.total)
+        layout.addLayout(times)
+        if self._lcd:
+            for glowing in (self.elapsed, self.total):
+                drawn.glow(glowing, theme.ACCENT, 10)
+
+        self._make_controls()
+        keys = theme.decor("keys")
+        if keys:
+            # Square metal keys, as on a tape deck.
+            for widget in (self.previous, self.pause, self.next):
+                widget.setProperty("kind", "key")
+                widget.setFixedSize(76, 52)
+            self._icon_sizes = {"previous": 18, "pause": 20, "next": 18}
+        else:
+            for widget in (self.previous, self.next):
+                widget.setProperty("kind", "transport")
+                widget.setFixedSize(48, 48)
+            self.pause.setProperty("kind", "play")
+            self.pause.setFixedSize(68, 68)
+            self._icon_sizes = {"previous": 22, "pause": 26, "next": 22}
+        for name, widget in (
+            ("previous", self.previous),
+            ("pause", self.pause),
+            ("next", self.next),
+        ):
+            widget.setText("")
+            widget.setIconSize(QSize(self._icon_sizes[name], self._icon_sizes[name]))
+        self._icons: dict[str, tuple[str, str]] = {}  # what each button shows now
+        self.transport = QWidget()
+        transport = QHBoxLayout(self.transport)
+        transport.setContentsMargins(0, 0, 0, 0)
+        transport.setSpacing(10 if keys else 28)
+        for widget in (self.previous, self.pause, self.next):
+            transport.addWidget(widget)
+        self.volume_box = QWidget()
+        volume = QHBoxLayout(self.volume_box)
+        volume.setContentsMargins(0, 0, 0, 0)
+        volume.setSpacing(10)
+        if isinstance(self.volume, drawn.Knob):
+            # VOLUME, the level on a small display, and the knob.
+            self.speaker.hide()
+            volume.addWidget(label("VOLUME", role="deckCaption", wrap=False))
+            self.volume_label.setProperty("role", "lcdValue")
+            self.volume_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.volume_label.setFixedSize(54, 38)
+            drawn.glow(self.volume_label, theme.ACCENT, 10)
+            volume.addWidget(self.volume_label)
+            volume.addWidget(self.volume)
+        else:
+            volume.addWidget(self.speaker)
+            self.volume.setFixedWidth(180)
+            volume.addWidget(self.volume)
+            volume.addWidget(self.volume_label)
+        # The transport, and in the wide look the volume on the right of it.
+        self.controls = QWidget()
+        self.controls_box = QHBoxLayout(self.controls)
+        self.controls_box.setContentsMargins(0, 0, 0, 0)
+
+        self.info = QWidget()
+        self.info.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self.info_box = QVBoxLayout(self.info)
+        self.info_box.setContentsMargins(0, 0, 0, 0)
+        self.info_box.setSpacing(10)
+
+        # The cover and the track, in a panel of its own when the skin draws one (the deck).
+        self.hero_frame = drawn.Plate()
+        self.hero_frame.setObjectName("hero")
+        self.hero = QBoxLayout(QBoxLayout.Direction.TopToBottom, self.hero_frame)
+        margin = 24 if theme.decor("screws") or theme.decor("sunset") else 0
+        self.hero.setContentsMargins(margin, margin, margin, margin)
+        self.hero.addWidget(self.cover)
+        self.hero.addWidget(self.info)
+        self.body.addWidget(self.hero_frame)
+
+        self.queue_card = Card()
+        self._build_queue(self.queue_card.body)
+        self.queue_list.setObjectName("playerQueue")
+        self.add_card = Card(self._caption(t("Add music")))
+        self._build_search(self.add_card.body)
+        self.add_card.body.addWidget(self.result)
+        # The queue on the left and Add music (and what the window adds) on the right.
+        self.left_column = QVBoxLayout()
+        self.left_column.setSpacing(16)
+        self.left_column.addWidget(self.queue_card)
+        self.left_column.addStretch(1)
+        self.right_column = QVBoxLayout()
+        self.right_column.setSpacing(16)
+        self.right_column.addWidget(self.add_card)
+        self.right_column.addStretch(1)
+        self.columns = QBoxLayout(QBoxLayout.Direction.TopToBottom)
+        self.columns.setSpacing(16)
+        self.columns.addLayout(self.left_column, stretch=3)
+        self.columns.addLayout(self.right_column, stretch=2)
+        self.body.addLayout(self.columns)
+
+        self.wide_now = False
+        self._arrange(wide=False)
+
+    def _caption(self, text: str) -> str:
+        """A card title as the skin writes it (in capitals on the deck)."""
+        return text.upper() if self.player and theme.decor("upper") else text
+
+    def add_beside(self, widget: QWidget) -> None:
+        """Put a card under Add music (in the player look; below the queue when narrow)."""
+        self.right_column.insertWidget(self.right_column.count() - 1, widget)
+
+    def _arrange(self, *, wide: bool) -> None:
+        """Lay the player out wide (cover beside the track, two columns) or as one column."""
+        self.wide_now = wide
+        for box in (self.info_box, self.controls_box):
+            while box.count():
+                box.takeAt(0)
+        center = Qt.AlignmentFlag.AlignHCenter
+        if wide:
+            self.hero.setDirection(QBoxLayout.Direction.LeftToRight)
+            self.hero.setSpacing(32)
+            self.hero.setAlignment(self.cover, Qt.AlignmentFlag.AlignTop)
+            self.hero.setAlignment(self.info, Qt.AlignmentFlag.AlignVCenter)
+            self.info.setMaximumWidth(16777215)
+            self.info_box.addWidget(self.eyebrow)
+            self.info_box.addWidget(self.now_line)
+            self.info_box.addWidget(self.track_card)
+            self.info_box.addWidget(self.controls)
+            self.controls_box.addWidget(self.transport)
+            self.controls_box.addStretch(1)
+            self.controls_box.addWidget(self.volume_box)
+            text_align = Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+            self.columns.setDirection(QBoxLayout.Direction.LeftToRight)
+        else:
+            self.hero.setDirection(QBoxLayout.Direction.TopToBottom)
+            self.hero.setSpacing(12)
+            self.hero.setAlignment(self.cover, center)
+            # No alignment: the track takes the width up to its maximum and stays centered
+            # (aligned, it would shrink to its smallest size and the bar with it).
+            self.hero.setAlignment(self.info, Qt.AlignmentFlag(0))
+            # In a wide window the bar stays a comfortable length under the cover.
+            self.info.setMaximumWidth(PLAYER_TRACK_WIDTH)
+            self.info_box.addWidget(self.now_line)
+            self.info_box.addWidget(self.track_card)
+            self.info_box.addWidget(self.controls)
+            self.info_box.addWidget(self.volume_box, alignment=center)
+            self.controls_box.addStretch(1)
+            self.controls_box.addWidget(self.transport)
+            self.controls_box.addStretch(1)
+            text_align = Qt.AlignmentFlag.AlignCenter
+            self.columns.setDirection(QBoxLayout.Direction.TopToBottom)
+        self.eyebrow.setVisible(wide and not self._lcd)
+        self.meters.setVisible(wide and theme.decor("vu"))
+        for text in (self.title, self.uploader, self.now_line, self.lcd_line):
+            text.setAlignment(text_align)
+        self.title.setProperty("hero", "true" if wide else "")
+        restyle(self.title)
+        if self._state is not None:
+            self._show()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        if self.player:
+            least = DECK_WIDE_MIN if self._lcd or theme.decor("vu") else PLAYER_WIDE_MIN
+            wide = self.wide and event.size().width() >= least
+            if wide != self.wide_now:
+                self._arrange(wide=wide)
+
+    def _build_search(self, into: QVBoxLayout) -> None:
         field_row = QHBoxLayout()
         self.query = QLineEdit()
         self.query.setPlaceholderText(t("Link to a track or playlist, or a song name"))
@@ -356,24 +824,52 @@ class PlaybackPanel(Card):
         self.search.setToolTip(t("Show a few matches to choose from"))
         self.search.clicked.connect(lambda: self._send("search"))
         field_row.addWidget(self.search)
-        self.body.addLayout(field_row)
+        into.addLayout(field_row)
 
-        channel_row = QHBoxLayout()
         self.channel_label = label(t("Voice channel:"), wrap=False)
-        channel_row.addWidget(self.channel_label)
         self.channel = QComboBox()
-        channel_row.addWidget(self.channel, stretch=1)
-        self.body.addLayout(channel_row)
-
-        actions = QHBoxLayout()
         self.play_now = button(t("Play now"), kind="primary")
         self.play_now.clicked.connect(lambda: self._send("play_now"))
         self.enqueue = button(t("Add to queue"))
         self.enqueue.clicked.connect(lambda: self._send("enqueue"))
-        actions.addWidget(self.play_now)
-        actions.addWidget(self.enqueue)
-        actions.addStretch(1)
-        self.body.addLayout(actions)
+        if self.player:
+            # As in a music app: a magnifier in the field (it shows matches to choose from),
+            # and under it the channel, Add to queue and Play in one row.
+            self.query.setObjectName("searchField")
+            self.query.setPlaceholderText(t("Link or song name"))
+            self.search.hide()
+            self.search_action = self.query.addAction(
+                icons.icon("search", theme.MUTED, 16), QLineEdit.ActionPosition.LeadingPosition
+            )
+            self.search_action.setToolTip(t("Show a few matches to choose from"))
+            self.search_action.triggered.connect(lambda: self._send("search"))
+            self.query.setMinimumHeight(44)
+            self.play_now.setText(self._caption(t("Play")))
+            self.play_now.setToolTip(t("Play now"))
+            self.play_now.setIcon(icons.icon("play", theme.color("onAccent", "#ffffff"), 14))
+            self.enqueue.setText(self._caption(t("To the queue")))
+            self.enqueue.setToolTip(t("Add to queue"))
+            self.channel_label.hide()
+            self.channel.setToolTip(t("Voice channel:").rstrip(":"))
+            self.channel.setObjectName("channelPick")
+            actions = QHBoxLayout()
+            actions.setSpacing(10)
+            actions.addWidget(self.channel, stretch=1)
+            actions.addWidget(self.enqueue)
+            actions.addWidget(self.play_now)
+            for widget in (self.channel, self.enqueue, self.play_now):
+                widget.setMinimumHeight(40)
+            into.addLayout(actions)
+        else:
+            channel_row = QHBoxLayout()
+            channel_row.addWidget(self.channel_label)
+            channel_row.addWidget(self.channel, stretch=1)
+            into.addLayout(channel_row)
+            actions = QHBoxLayout()
+            actions.addWidget(self.play_now)
+            actions.addWidget(self.enqueue)
+            actions.addStretch(1)
+            into.addLayout(actions)
 
         self.results_box = QWidget()
         results = QVBoxLayout(self.results_box)
@@ -389,21 +885,34 @@ class PlaybackPanel(Card):
         self.results_rows.setSpacing(4)
         results.addLayout(self.results_rows)
         self.results_box.hide()
-        self.body.addWidget(self.results_box)
+        into.addWidget(self.results_box)
 
-    def _build_queue(self) -> None:
+    def _build_queue(self, into: QVBoxLayout) -> None:
         header = QHBoxLayout()
-        header.addWidget(label(t("Up next"), role="cardTitle"), stretch=1)
+        header.setSpacing(14)
+        title = t("Up next")
+        header.addWidget(
+            label(self._caption(title) if self.player else title, role="cardTitle", wrap=False)
+        )
         self.queue_count = label(role="muted", wrap=False)
         header.addWidget(self.queue_count)
-        self.body.addLayout(header)
+        header.addStretch(1)
+        # Keep the queue as a playlist (the library saves it; see LibraryCard.save_queue_now).
+        self.save_link = button(
+            self._caption(t("Save as playlist")) if self.player else "", kind="link"
+        )
+        self.save_link.setIcon(icons.icon("heart", theme.color("saveIcon", theme.MUTED), 14))
+        self.save_link.clicked.connect(self.save_requested)
+        self.save_link.setVisible(False)
+        header.addWidget(self.save_link)
+        into.addLayout(header)
         self.queue_empty = label(t("The queue is empty."), role="muted")
-        self.body.addWidget(self.queue_empty)
+        into.addWidget(self.queue_empty)
         self.queue_list = QueueList()
         self.queue_list.moved.connect(self._queue_moved)
-        self.body.addWidget(self.queue_list)
+        into.addWidget(self.queue_list)
         self.queue_more = label(role="muted")
-        self.body.addWidget(self.queue_more)
+        into.addWidget(self.queue_more)
 
     # ----- what the window tells the card -----
 
@@ -532,8 +1041,13 @@ class PlaybackPanel(Card):
         if pending.action in ("move", "remove") and reply.ok:
             self._queue_changed_at = time.time()
             return  # the list already shows it
-        if pending.action == "volume" and reply.ok:
-            return
+        if pending.action == "volume":
+            self._send_volume()  # the level picked while this one was on its way
+            if reply.ok:
+                return
+            # Not applied: the same level picked again has to be sent again.
+            self._volume_target = None
+            self._volume_sent = None
         self.result.show_result("ok" if reply.ok else "error", reply.text)
         if reply.ok and pending.from_field:
             self.query.clear()
@@ -612,8 +1126,41 @@ class PlaybackPanel(Card):
             self._seek_target = float(value)
         self._show_progress()
 
+    def _volume_moved(self, value: int) -> None:
+        self.volume_label.setText(self._volume_text(value))
+        if self.volume.dragging:
+            self._want_volume(value)
+            if not self._volume_timer.isActive():
+                self._volume_timer.start()
+
     def _volume_picked(self, value: int) -> None:
-        self._send("volume", value=float(value))
+        self._want_volume(value)
+        self._send_volume()
+
+    def _want_volume(self, value: int) -> None:
+        self._volume_target = value
+        self._volume_target_at = time.monotonic()
+
+    def _send_volume(self) -> None:
+        """Send the newest picked level; one at a time, the answer sends any newer one."""
+        target = self._volume_target
+        if target is None or target == self._volume_sent or self._busy(("volume",)):
+            return
+        if self._send("volume", value=float(target)):
+            self._volume_sent = target
+
+    def _shown_volume(self, state: RemoteState) -> int:
+        """What the slider shows: the level picked here until the bot reports it."""
+        target = self._volume_target
+        if target is None:
+            return state.volume
+        waiting = self._busy(("volume",)) or self._volume_timer.isActive()
+        held = time.monotonic() - self._volume_target_at < VOLUME_HOLD_SECONDS
+        if self.volume.dragging or waiting or (held and state.volume != target):
+            return target
+        self._volume_target = None
+        self._volume_sent = None
+        return state.volume
 
     def _queue_moved(self, start: int, to: int) -> None:
         if not 0 <= start < len(self._queue):
@@ -661,17 +1208,26 @@ class PlaybackPanel(Card):
 
         self._show_track(current if ready else None)
         controls_busy = self._busy(_CONTROL_ACTIONS)
-        self.pause.setText("▶" if playing and paused else "⏸")
+        if self.player:
+            self._draw_transport("play" if playing and paused else "pause")
+        else:
+            self.pause.setText("▶" if playing and paused else "⏸")
         self.pause.setToolTip(t("Resume") if playing and paused else t("Pause"))
         self.pause.setEnabled(ready and playing and not controls_busy)
         self.next.setEnabled(ready and playing and not controls_busy)
         has_previous = state is not None and state.has_previous
         self.previous.setEnabled(ready and has_previous and not controls_busy)
         self.volume.setEnabled(ready)
-        if state is not None and not self._busy(("volume",)):
-            self.volume.show_value(state.volume)
+        if state is not None:
+            volume = self._shown_volume(state)
+            self.volume.show_value(volume)
             if not self.volume.dragging:
-                self.volume_label.setText(f"{state.volume}%")
+                self.volume_label.setText(self._volume_text(volume))
+        if self.player:
+            running = ready and playing and not paused
+            for meter in self.vu:
+                meter.set_active(running and self.meters.isVisible())
+            self.lcd_line.setText("❚❚ PAUSE" if paused else "▶ PLAY")
 
         play_busy = self._busy(_PLAY_ACTIONS)
         for widget in (self.query, self.search, self.play_now, self.enqueue):
@@ -683,8 +1239,16 @@ class PlaybackPanel(Card):
                 widget.setEnabled(ready and not play_busy)
 
         pick_channel = ready and state is not None and not state.in_voice
-        self.channel_label.setVisible(pick_channel)
-        self.channel.setVisible(pick_channel)
+        self.channel_label.setVisible(pick_channel and not self.player)
+        if self.player:
+            # The row under the field always names the channel; it is picked only while the
+            # bot is in none (once in one, the music goes there).
+            self.channel.setVisible(ready)
+            self.channel.setEnabled(pick_channel)
+            if ready and state is not None and state.in_voice:
+                self._show_joined_channel(state.channel)
+        else:
+            self.channel.setVisible(pick_channel)
         if pick_channel and state is not None:
             self._fill_channels(state)
         self._show_queue(state if ready else None)
@@ -692,16 +1256,54 @@ class PlaybackPanel(Card):
             self.result.show_result("", "")
         self.changed.emit()
 
+    def _volume_text(self, value: int) -> str:
+        return str(value) if isinstance(self.volume, drawn.Knob) else f"{value}%"
+
+    def _draw_transport(self, pause_shape: str) -> None:
+        """Draw the signs in each button's text color from the style sheet (it differs by skin)."""
+        for name, widget, shape, size in (
+            ("previous", self.previous, "previous", self._icon_sizes["previous"]),
+            ("pause", self.pause, pause_shape, self._icon_sizes["pause"]),
+            ("next", self.next, "next", self._icon_sizes["next"]),
+        ):
+            widget.ensurePolished()
+            palette = widget.palette()
+            color = palette.color(QPalette.ColorGroup.Active, QPalette.ColorRole.ButtonText)
+            grey = palette.color(QPalette.ColorGroup.Disabled, QPalette.ColorRole.ButtonText)
+            key = (
+                shape,
+                color.name(QColor.NameFormat.HexArgb) + grey.name(QColor.NameFormat.HexArgb),
+            )
+            if self._icons.get(name) != key:
+                self._icons[name] = key
+                widget.setIcon(transport_icon(shape, color, size, grey))
+
     def _show_track(self, current: TrackInfo | None) -> None:
         self.track_card.setVisible(current is not None)
+        if self.player:
+            # The big cover stays; without a track, the line under it says why.
+            self.now_line.setVisible(current is None and bool(self.now_line.text()))
         if current is None:
             self._set_cover("")
             return
-        if self.title.full_text() != current.title:
-            self.title.set_full_text(current.title)
-        if self.uploader.full_text() != current.uploader:
-            self.uploader.set_full_text(current.uploader)
-        self.uploader.setVisible(bool(current.uploader))
+        title = current.title.upper() if self._lcd else current.title
+        if self.title.full_text() != title:
+            self.title.set_full_text(title)
+        channel_name = self._state.channel if self._state is not None else ""
+        channel = t("channel {name}", name=channel_name) if self.player and channel_name else ""
+        if self.player and self.wide_now and not self._lcd and not theme.decor("no_chip"):
+            # The wide look names the channel above the title.
+            self.channel_chip.setText(f"🔊 {channel_name}")
+            self.channel_chip.setVisible(bool(channel_name))
+            channel = ""
+        elif self.player:
+            self.channel_chip.hide()
+        under = joined(current.uploader, channel, added_by(current))
+        if self._lcd:
+            under = under.upper()
+        if self.uploader.full_text() != under:
+            self.uploader.set_full_text(under)
+        self.uploader.setVisible(bool(under))
         self._set_cover(current.thumbnail)
         self._show_progress()
 
@@ -732,6 +1334,8 @@ class PlaybackPanel(Card):
         self.seek.show_value(0 if live else int(position))
         if not self.seek.dragging:
             self.elapsed.setText(clock(position))
+        if self.player and theme.decor("remaining") and not live:
+            self.total.setText("-" + clock(max(0.0, current.duration - position)))
 
     def _set_cover(self, url: str) -> None:
         if url == self._cover_url:
@@ -743,22 +1347,15 @@ class PlaybackPanel(Card):
             self.covers.get(url)
 
     def _cover_loaded(self, url: str, data: bytes) -> None:
+        if data and url in self._queue_covers:
+            self._show_queue_cover(url, data)
         if url != self._cover_url or not data:
             return
         picture = QPixmap()
         if not picture.loadFromData(data):
             return
-        size = QSize(COVER_SIZE, COVER_SIZE)
-        picture = picture.scaled(
-            size,
-            Qt.AspectRatioMode.KeepAspectRatioByExpanding,
-            Qt.TransformationMode.SmoothTransformation,
-        )
-        # Crop to a square from the middle (video thumbnails are wide).
-        x = (picture.width() - COVER_SIZE) // 2
-        y = (picture.height() - COVER_SIZE) // 2
         self.cover.setText("")
-        self.cover.setPixmap(picture.copy(x, y, COVER_SIZE, COVER_SIZE))
+        self.cover.setPixmap(square(picture, self._cover_size))
 
     def has_cover(self) -> bool:
         return not self.cover.pixmap().isNull()
@@ -775,16 +1372,35 @@ class PlaybackPanel(Card):
             self._queue = tracks  # same order, new details (a title found later)
             self._draw_queue()
         queued = state.queued if state is not None else 0
-        self.queue_count.setText(str(queued) if queued else "")
+        if self.player:
+            self.queue_count.setText(self._queue_summary(queued))
+            self.save_link.setVisible(bool(self._queue) and state is not None)
+        else:
+            self.queue_count.setText(str(queued) if queued else "")
         hidden = queued - len(self._queue)
         self.queue_more.setText(t("And {count} more.", count=hidden) if hidden > 0 else "")
         self.queue_more.setVisible(hidden > 0)
         self.queue_list.setEnabled(state is not None)
 
+    def _queue_summary(self, queued: int) -> str:
+        """ "Tracks: 14 · 54 min", with the length only when every track's length is known."""
+        if not queued:
+            return ""
+        whole = len(self._queue) == queued and all(
+            track.duration and not track.is_live for track in self._queue
+        )
+        if whole:
+            minutes = max(1, round(sum(track.duration for track in self._queue) / 60))
+            return t("Tracks: {count} · {minutes} min", count=queued, minutes=minutes)
+        return t("Tracks: {count}", count=queued)
+
     def _draw_queue(self) -> None:
         self.queue_list.clear()
+        self._queue_covers = {}
         for number, track in enumerate(self._queue, start=1):
-            row = QueueRow(number, track)
+            row = QueueRow(number, track, cover=self.player)
+            if row.cover is not None and number <= QUEUE_COVERS and is_web_address(track.thumbnail):
+                self._queue_covers.setdefault(track.thumbnail, []).append(row.cover)
             row.remove.clicked.connect(lambda _=False, track=track: self._remove_from_queue(track))
             item = QListWidgetItem()
             item.setData(Qt.ItemDataRole.UserRole, track.id)
@@ -804,6 +1420,21 @@ class PlaybackPanel(Card):
             rows = min(len(self._queue), QUEUE_VISIBLE_ROWS)
             frame = 2 * self.queue_list.frameWidth() + 8  # the padding in the style sheet
             self.queue_list.setFixedHeight(rows * row_height + frame)
+        for url in list(self._queue_covers):
+            data = self.covers.cached(url)
+            if data is not None:
+                self._show_queue_cover(url, data)
+            else:
+                self.covers.get(url)
+
+    def _show_queue_cover(self, url: str, data: bytes) -> None:
+        picture = QPixmap()
+        if not picture.loadFromData(data):
+            return
+        small = square(picture, QUEUE_COVER_SIZE)
+        for cover in self._queue_covers.get(url, []):
+            cover.setText("")
+            cover.setPixmap(small)
 
     def queue_rows(self) -> list[QueueRow]:
         rows: list[QueueRow] = []
@@ -853,6 +1484,15 @@ class PlaybackPanel(Card):
             if item is not None and (widget := item.widget()) is not None:
                 rows.append(widget)
         return rows
+
+    def _show_joined_channel(self, name: str) -> None:
+        shown = self.channel.count() == 1 and self.channel.itemData(0) is None
+        if shown and self.channel.itemText(0) == name:
+            return
+        self.channel.blockSignals(True)
+        self.channel.clear()
+        self.channel.addItem(icons.icon("speaker", theme.MUTED, 14), name, None)
+        self.channel.blockSignals(False)
 
     def _fill_channels(self, state: RemoteState) -> None:
         chosen = self.channel.currentData()

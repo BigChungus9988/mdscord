@@ -120,6 +120,9 @@ class MusicBot(commands.Bot):
         self._remote_task: asyncio.Task[None] | None = None
         self._remote_requests: set[asyncio.Task[None]] = set()
 
+    async def on_message(self, message: discord.Message, /) -> None:
+        """No text commands: links in messages are the cog's (see MusicCog.on_message)."""
+
     async def setup_hook(self) -> None:
         log.info("%s", version.installed(Path.cwd()).log_line())
         log.info(

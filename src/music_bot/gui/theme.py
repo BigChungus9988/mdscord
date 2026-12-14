@@ -118,9 +118,47 @@ def clean_mode(value: str | None) -> Mode:
 clean_skin = skins.clean
 
 
+# How the playback part of both windows is laid out (see Settings.layout).
+LAYOUTS = ("player", "compact", "classic")
+DEFAULT_LAYOUT = "player"
+layout = DEFAULT_LAYOUT
+
+
+def clean_layout(value: str | None) -> str:
+    value = (value or "").strip().lower()
+    return value if value in LAYOUTS else DEFAULT_LAYOUT
+
+
+def set_layout(value: str | None) -> None:
+    """Use this layout for the windows built from now on."""
+    global layout
+    layout = clean_layout(value)
+
+
+def player_layout() -> bool:
+    """The look of a music app: wide (player) or in one column (compact)."""
+    return layout in ("player", "compact")
+
+
+def wide_layout() -> bool:
+    """The cover beside the track and the cards in two columns, when the window has room."""
+    return layout == "player"
+
+
 def current_skin() -> skins.Skin | None:
     """The skin in use, or None for the usual look."""
     return skins.SKINS[skin_name]
+
+
+def decor(name: str) -> bool:
+    """Whether the skin in use draws `name` (see skins.DECOR) in the player look."""
+    skin = current_skin()
+    return player_layout() and skin is not None and name in skin.decor
+
+
+def color(name: str, default: str | None = None) -> str:
+    """A color of the look in use by its name ("muted", "accent", ...)."""
+    return _tokens.get(f"@{name}") or (default if default is not None else TEXT)
 
 
 def clean_accent(value: str | None) -> str:
@@ -207,6 +245,84 @@ QLabel[state="warn"] { color: @amber; }
 QLabel[state="busy"] { color: @muted; }
 
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 10px; }
+
+QFrame#player { background: transparent; border: none; }
+QLabel#bigCover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 @accent, stop:1 @card);
+    border-radius: 18px; color: @onAccent; font-size: 64pt;
+}
+QLabel#smallCover { background: @button; border-radius: 6px; color: @muted; font-size: 12pt; }
+QLabel[role="playerTitle"] { font-size: 18pt; font-weight: 700; }
+QLabel[role="playerTitle"][hero="true"] { font-size: 30pt; font-weight: 800; }
+QLabel[role="eyebrow"] { color: @accent; font-size: 9pt; font-weight: 700; }
+QLabel[role="chip"] {
+    background: @button; color: @text; border-radius: 12px; padding: 3px 12px; font-size: 9pt;
+}
+QLabel[role="time"] { color: @muted; font-size: 9pt; }
+QLabel[role="footerName"] { color: @text; font-weight: 600; }
+QPushButton[toggle="true"] { padding: 8px 18px; font-size: 11pt; font-weight: 600; }
+QPushButton[kind="transport"] {
+    background: transparent; color: @text; border: none; border-radius: 24px; padding: 0;
+    font-size: 18pt;
+}
+QPushButton[kind="transport"]:hover { background: @buttonHover; }
+QPushButton[kind="transport"]:disabled { background: transparent; color: @gray; }
+QPushButton[kind="play"] {
+    background: @text; color: @main; border: none; border-radius: 34px; padding: 0;
+    font-size: 22pt;
+}
+QPushButton[kind="play"]:hover { background: @muted; }
+QPushButton[kind="play"]:disabled { background: @button; color: @gray; }
+QLabel[role="queueNumber"] { color: @muted; font-size: 10pt; }
+QComboBox#channelPick { min-width: 84px; }
+QLabel[role="queueTime"] { color: @muted; }
+QLabel[role="queueTitle"] { color: @text; font-weight: 600; }
+QLabel[role="lcdLine"] { color: @muted; }
+QLabel[role="deckCaption"] { color: @muted; font-size: 8pt; font-weight: 700; }
+QLineEdit#searchField { padding: 9px 12px; border-radius: 10px; }
+QPushButton[kind="tab"] {
+    background: transparent; color: @muted; padding: 6px 14px; border-radius: 8px;
+    font-weight: 600;
+}
+QPushButton[kind="tab"]:hover { color: @text; }
+QPushButton[kind="tab"]:checked { background: @button; color: @strong; }
+QPushButton[kind="round"] {
+    background: @button; border-radius: 15px; padding: 0; min-width: 30px; min-height: 30px;
+}
+QPushButton[kind="round"]:hover { background: @buttonHover; }
+QPushButton[kind="setup"] {
+    background: transparent; color: @muted; text-align: left; padding: 8px 14px;
+}
+QPushButton[kind="setup"]:hover { color: @text; }
+QLabel#tagline { color: @muted; font-size: 9pt; }
+QLabel[role="sideSection"] {
+    color: @gray; font-size: 8pt; font-weight: 700; padding: 14px 14px 4px 14px;
+}
+QLabel[role="navCount"] { color: @gray; font-size: 9pt; }
+QFrame#hostCard {
+    background: @card; border: 1px solid @border; border-radius: 10px;
+}
+QLabel[role="hostTitle"] { color: @strong; font-weight: 600; }
+QLabel[role="hostName"] { color: @strong; font-weight: 700; }
+QLabel[role="hostCaption"] { color: @muted; font-size: 8pt; font-weight: 700; }
+QLabel[role="hostLine"] { color: @muted; }
+QLabel[role="hostNote"] { color: @gray; font-size: 9pt; }
+QLabel#hostLcd {
+    background: #07150a; color: @gray; border: 2px solid #050505; border-radius: 6px;
+    padding: 6px 12px; font-family: "Consolas", "Lucida Console", monospace;
+    font-size: 15pt; font-weight: 700;
+}
+QLabel#hostLcd[online="true"] { color: @green; }
+QFrame#statusBar { background: @card; border: 1px solid @border; border-radius: 20px; }
+QLabel[role="statusTag"] { color: @gray; font-weight: 800; }
+QLabel[role="statusTag"][on="true"] { color: @green; }
+QLabel[role="statusDetail"] { color: @text; }
+QPushButton#botToggle[stop="true"] { color: @red; }
+QListWidget#playerQueue { background: transparent; border: none; padding: 0; outline: none; }
+QListWidget#playerQueue::item { border-radius: 6px; }
+QListWidget#playerQueue::item:selected, QListWidget#playerQueue::item:hover {
+    background: @rowHover;
+}
 
 QPushButton {
     background: @button; color: @text; border: none; border-radius: 6px; padding: 8px 16px;
@@ -307,11 +423,11 @@ def style_sheet(assets: Path) -> str:
 
 
 def art(kind: str) -> Path | None:
-    """The picture of the skin in use for the sidebar ("side") or beside the name ("head")."""
+    """The skin's picture for the sidebar ("side"), by the name ("head") or the track ("hero")."""
     skin = current_skin()
     if skin is None:
         return None
-    name = skin.side_art if kind == "side" else skin.head_art
+    name = {"side": skin.side_art, "head": skin.head_art, "hero": skin.hero_art}.get(kind)
     if name is None:
         return None
     path = ASSETS / "skins" / name

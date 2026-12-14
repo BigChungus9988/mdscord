@@ -7,8 +7,8 @@ tests/test_i18n.py checks that nothing is missing.
 
 MESSAGES: dict[str, dict[str, str]] = {
     "Discord rejected the token. Enter it again on the Settings page.": {
-        "uk": "Discord не прийняв токен. Введіть його знову на сторінці Settings.",
-        "ru": "Discord не принял токен. Введите его заново на странице Settings.",
+        "uk": "Discord не прийняв токен. Введіть його знову на сторінці «Налаштування».",
+        "ru": "Discord не принял токен. Введите его заново на странице «Настройки».",
     },
     "Hosted by {host_name} · /play": {
         "uk": "Хостить: {host_name} · /play",
@@ -39,8 +39,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "В архиве лежит токен: никому его не показывайте.",
     },
     "Enter the bot token in the Music Bot window first (Settings page).": {
-        "uk": "Спершу введіть токен бота у вікні Music Bot (сторінка Settings).",
-        "ru": "Сначала введите токен бота в окне Music Bot (страница Settings).",
+        "uk": "Спершу введіть токен бота у вікні Music Bot (сторінка «Налаштування»).",
+        "ru": "Сначала введите токен бота в окне Music Bot (страница «Настройки»).",
     },
     "Example: music-bot build-exe --repo user/music-bot": {
         "uk": "Приклад: music-bot build-exe --repo user/music-bot",
@@ -186,6 +186,30 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "➕ Додано треків із плейлиста: {added}",
         "ru": "➕ Добавлено треков из плейлиста: {added}",
     },
+    "Playing now: {title}": {
+        "uk": "Зараз грає: {title}",
+        "ru": "Сейчас играет: {title}",
+    },
+    "Added at place {position}: {title}": {
+        "uk": "Додано на {position} місце: {title}",
+        "ru": "Добавлен на {position} место: {title}",
+    },
+    "Tracks added: {count}, the first one is playing now": {
+        "uk": "Додано треків: {count}, перший уже грає",
+        "ru": "Добавлено треков: {count}, первый уже играет",
+    },
+    "Tracks added: {count}, places {first}–{last}": {
+        "uk": "Додано треків: {count}, місця {first}–{last}",
+        "ru": "Добавлено треков: {count}, места {first}–{last}",
+    },
+    ", links skipped: {count}": {
+        "uk": ", пропущено посилань: {count}",
+        "ru": ", пропущено ссылок: {count}",
+    },
+    "⚠️ Links not added: {count}. {error}": {
+        "uk": "⚠️ Не додано посилань: {count}. {error}",
+        "ru": "⚠️ Не добавлено ссылок: {count}. {error}",
+    },
     " ({value} more didn't fit: the queue is full)": {
         "uk": " (ще {value} не вмістилися: черга заповнена)",
         "ru": " (ещё {value} не поместились: очередь заполнена)",
@@ -319,8 +343,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "👋 Бот выходит из голосового канала.",
     },
     "The bot token is not set. Open Music Bot and enter the token on the Settings page.": {
-        "uk": "Токен бота не налаштовано. Відкрийте Music Bot і введіть токен на сторінці Settings.",
-        "ru": "Токен бота не настроен. Откройте Music Bot и введите токен на странице Settings.",
+        "uk": "Токен бота не налаштовано. Відкрийте Music Bot і введіть токен на сторінці «Налаштування».",
+        "ru": "Токен бота не настроен. Откройте Music Bot и введите токен на странице «Настройки».",
     },
     "The bot is already running in another window or program.": {
         "uk": "Бот уже запущено в іншому вікні або в іншій програмі.",
@@ -347,8 +371,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Токен Discord",
     },
     "not entered. Enter it on the Settings page.": {
-        "uk": "не введено. Введіть його на сторінці Settings.",
-        "ru": "не введён. Введите его на странице Settings.",
+        "uk": "не введено. Введіть його на сторінці «Налаштування».",
+        "ru": "не введён. Введите его на странице «Настройки».",
     },
     "valid, bot “{bot_name}”": {
         "uk": "підходить, бот «{bot_name}»",
@@ -1271,8 +1295,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Нужен токен",
     },
     "Open Settings and enter the bot token.": {
-        "uk": "Відкрийте Settings і введіть токен бота.",
-        "ru": "Откройте Settings и введите токен бота.",
+        "uk": "Відкрийте «Налаштування» і введіть токен бота.",
+        "ru": "Откройте «Настройки» и введите токен бота.",
     },
     "Bot stopped": {
         "uk": "Бота зупинено",
@@ -1286,9 +1310,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "Збій, скоро перезапуск",
         "ru": "Сбой, скоро перезапуск",
     },
-    "The bot stopped because of an error. Next attempt in {seconds} s. See the events below for what happened.": {
-        "uk": "Бот зупинився через помилку. Наступна спроба через {seconds} с. Що сталося, видно в подіях нижче.",
-        "ru": "Бот остановился из-за ошибки. Следующая попытка через {seconds} с. Что случилось, видно в событиях ниже.",
+    "The bot stopped because of an error. Next attempt in {seconds} s. See the Log page for what happened.": {
+        "uk": "Бот зупинився через помилку. Наступна спроба через {seconds} с. Що сталося, видно на сторінці «Журнал».",
+        "ru": "Бот остановился из-за ошибки. Следующая попытка через {seconds} с. Что случилось, видно на странице «Журнал».",
     },
     "The bot is stopping…": {
         "uk": "Бот зупиняється…",
@@ -1319,8 +1343,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Теперь музыка играет у этого человека. Запустить здесь снова можно кнопкой «Запустить бота».",
     },
     "Open Settings, get a new token and save it.": {
-        "uk": "Відкрийте Settings, отримайте новий токен і збережіть його.",
-        "ru": "Откройте Settings, получите новый токен и сохраните его.",
+        "uk": "Відкрийте «Налаштування», отримайте новий токен і збережіть його.",
+        "ru": "Откройте «Настройки», получите новый токен и сохраните его.",
     },
     "The bot is already running": {
         "uk": "Бот уже запущено",
@@ -1334,9 +1358,9 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "Бота зупинено через помилку",
         "ru": "Бот остановлен из-за ошибки",
     },
-    "See the events below for what happened.": {
-        "uk": "Що сталося, видно в подіях нижче.",
-        "ru": "Что случилось, видно в событиях ниже.",
+    "See the Log page for what happened.": {
+        "uk": "Що сталося, видно на сторінці «Журнал».",
+        "ru": "Что случилось, видно на странице «Журнал».",
     },
     "Checking whether someone else hosts the bot.": {
         "uk": "Перевіряю, чи не хостить бота хтось інший.",
@@ -1451,8 +1475,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Токен бота введён",
     },
     "No token: enter it on the Settings page": {
-        "uk": "Немає токена: введіть його на сторінці Settings",
-        "ru": "Нет токена: введите его на странице Settings",
+        "uk": "Немає токена: введіть його на сторінці «Налаштування»",
+        "ru": "Нет токена: введите его на странице «Настройки»",
     },
     "MusicBot.exe is in the program folder": {
         "uk": "MusicBot.exe лежить у папці програми",
@@ -1463,8 +1487,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Нет MusicBot.exe в папке программы: соберите его командой powershell -ExecutionPolicy Bypass -File launcher\\build.ps1",
     },
     "Enter the token on the Settings page first.": {
-        "uk": "Спершу введіть токен на сторінці Settings.",
-        "ru": "Сначала введите токен на странице Settings.",
+        "uk": "Спершу введіть токен на сторінці «Налаштування».",
+        "ru": "Сначала введите токен на странице «Настройки».",
     },
     "There is no MusicBot.exe in the program folder. Build it with: powershell -ExecutionPolicy Bypass -File launcher\\build.ps1": {
         "uk": "У папці програми немає MusicBot.exe. Зберіть його командою: powershell -ExecutionPolicy Bypass -File launcher\\build.ps1",
@@ -1911,8 +1935,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Пригласите бота на свой сервер",
     },
     "Needed only if YouTube asks the bot to sign in. You can skip this step and do it later on the Settings page.": {
-        "uk": "Потрібні, лише якщо YouTube просить бота увійти в акаунт. Цей крок можна пропустити й зробити пізніше на сторінці Settings.",
-        "ru": "Нужны, только если YouTube просит бота войти в аккаунт. Этот шаг можно пропустить и сделать позже на странице Settings.",
+        "uk": "Потрібні, лише якщо YouTube просить бота увійти в акаунт. Цей крок можна пропустити й зробити пізніше на сторінці «Налаштування».",
+        "ru": "Нужны, только если YouTube просит бота войти в аккаунт. Этот шаг можно пропустить и сделать позже на странице «Настройки».",
     },
     "Not now": {
         "uk": "Не зараз",
@@ -1943,8 +1967,8 @@ MESSAGES: dict[str, dict[str, str]] = {
         "ru": "Шаг {number} из {total}",
     },
     "The cookies are encrypted with Windows and can be decrypted only under your Windows account on this computer. Details are on the Settings page.": {
-        "uk": "Cookies шифруються засобами Windows, і розшифрувати їх можна лише під вашим обліковим записом Windows на цьому комп'ютері. Подробиці — на сторінці Settings.",
-        "ru": "Cookies шифруются средствами Windows, и расшифровать их можно только под вашей учётной записью Windows на этом компьютере. Подробности — на странице Settings.",
+        "uk": "Cookies шифруються засобами Windows, і розшифрувати їх можна лише під вашим обліковим записом Windows на цьому комп'ютері. Подробиці — на сторінці «Налаштування».",
+        "ru": "Cookies шифруются средствами Windows, и расшифровать их можно только под вашей учётной записью Windows на этом компьютере. Подробности — на странице «Настройки».",
     },
     "The link opens in the browser. Choose your server and press “Authorize”. This is needed once; skip it if the bot is already on the server.": {
         "uk": "Посилання відкриється в браузері. Виберіть свій сервер і натисніть «Authorize». Це потрібно один раз; пропустіть, якщо бот уже на сервері.",
@@ -2162,10 +2186,6 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "Сцена",
         "ru": "Сцена",
     },
-    "Like Discord": {
-        "uk": "Як у Discord",
-        "ru": "Как в Discord",
-    },
     "Air": {
         "uk": "Повітря",
         "ru": "Воздух",
@@ -2285,5 +2305,141 @@ MESSAGES: dict[str, dict[str, str]] = {
     "The music stops while the new version installs (about a minute) and then has to be started again. Update now?": {
         "uk": "Музика зупиниться, поки встановлюється нова версія (приблизно хвилину), і її треба буде запустити знову. Оновити зараз?",
         "ru": "Музыка остановится, пока ставится новая версия (примерно минуту), и её нужно будет запустить снова. Обновить сейчас?",
+    },
+    "Now playing": {
+        "uk": "Зараз грає",
+        "ru": "Сейчас играет",
+    },
+    "Compact": {
+        "uk": "Компактний",
+        "ru": "Компактный",
+    },
+    "Like a music app: the cover beside the track": {
+        "uk": "Як у музичному застосунку: обкладинка поруч із треком",
+        "ru": "Как в музыкальном приложении: обложка рядом с треком",
+    },
+    "A big cover and the rest under it, in one column": {
+        "uk": "Велика обкладинка, а все інше під нею, в одну колонку",
+        "ru": "Большая обложка, а всё остальное под ней, в одну колонку",
+    },
+    "Playback view": {
+        "uk": "Вигляд плеєра",
+        "ru": "Вид плеера",
+    },
+    "Player": {
+        "uk": "Плеєр",
+        "ru": "Плеер",
+    },
+    "Classic": {
+        "uk": "Класичний",
+        "ru": "Классический",
+    },
+    "Everything in one compact card": {
+        "uk": "Усе в одній компактній картці",
+        "ru": "Всё в одной компактной карточке",
+    },
+    "Add music": {
+        "uk": "Додати музику",
+        "ru": "Добавить музыку",
+    },
+    "added by {name}": {
+        "uk": "від {name}",
+        "ru": "от {name}",
+    },
+    "channel {name}": {
+        "uk": "канал {name}",
+        "ru": "канал {name}",
+    },
+    "No name": {
+        "uk": "Без імені",
+        "ru": "Без имени",
+    },
+    "Bot": {
+        "uk": "Бот",
+        "ru": "Бот",
+    },
+    "Settings": {
+        "uk": "Налаштування",
+        "ru": "Настройки",
+    },
+    "Client exe": {
+        "uk": "Клієнт exe",
+        "ru": "Клиент exe",
+    },
+    "Transfer": {
+        "uk": "Перенесення",
+        "ru": "Перенос",
+    },
+    "Log": {
+        "uk": "Журнал",
+        "ru": "Журнал",
+    },
+    "Library": {
+        "uk": "Бібліотека",
+        "ru": "Библиотека",
+    },
+    "Recent": {
+        "uk": "Нещодавні",
+        "ru": "Недавние",
+    },
+    "Playlists": {
+        "uk": "Плейлисти",
+        "ru": "Плейлисты",
+    },
+    "Clear": {
+        "uk": "Очистити",
+        "ru": "Очистить",
+    },
+    "bot for Discord": {
+        "uk": "бот для Discord",
+        "ru": "бот для Discord",
+    },
+    "Host": {
+        "uk": "Хост",
+        "ru": "Хост",
+    },
+    "this PC": {
+        "uk": "цей ПК",
+        "ru": "этот ПК",
+    },
+    "{name} · this PC": {
+        "uk": "{name} · цей ПК",
+        "ru": "{name} · этот ПК",
+    },
+    "Online {time}": {
+        "uk": "У мережі {time}",
+        "ru": "В сети {time}",
+    },
+    "The bot is off": {
+        "uk": "Бот вимкнений",
+        "ru": "Бот выключен",
+    },
+    "You host it, {name}": {
+        "uk": "Хостиш ти, {name}",
+        "ru": "Хостишь ты, {name}",
+    },
+    "Friends see this name": {
+        "uk": "Друзі бачать це ім'я",
+        "ru": "Друзья видят это имя",
+    },
+    "{hours} h {minutes} min": {
+        "uk": "{hours} год {minutes} хв",
+        "ru": "{hours} ч {minutes} мин",
+    },
+    "{minutes} min": {
+        "uk": "{minutes} хв",
+        "ru": "{minutes} мин",
+    },
+    "Link or song name": {
+        "uk": "Посилання або назва пісні",
+        "ru": "Ссылка или название песни",
+    },
+    "Tracks: {count} · {minutes} min": {
+        "uk": "Треків: {count} · {minutes} хв",
+        "ru": "Треков: {count} · {minutes} мин",
+    },
+    "To the queue": {
+        "uk": "У чергу",
+        "ru": "В очередь",
     },
 }

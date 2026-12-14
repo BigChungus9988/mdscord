@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from .. import i18n
 from . import theme
+from .decor import paint_screws
 
 ResultState = Literal["ok", "error", "warn", "busy", ""]
 
@@ -98,6 +99,13 @@ class Card(QFrame):
         if title:
             self.body.addWidget(label(title, role="cardTitle"))
 
+    def paintEvent(self, event: QPaintEvent) -> None:
+        super().paintEvent(event)
+        if theme.decor("screws") and self.objectName() == "card":
+            painter = QPainter(self)
+            paint_screws(self, painter)
+            painter.end()
+
 
 class _PageContent(QWidget):
     """Tells its page whenever something inside changes size."""
@@ -105,6 +113,8 @@ class _PageContent(QWidget):
     def __init__(self, on_layout_change: Callable[[], None]) -> None:
         super().__init__()
         self._on_layout_change = on_layout_change
+        # A subclass of QWidget draws its style-sheet background only when asked to.
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
     def event(self, event: QEvent) -> bool:
         handled = super().event(event)
@@ -130,7 +140,8 @@ class Page(QScrollArea):
         self.body.setSizeConstraint(QLayout.SizeConstraint.SetNoConstraint)
         self.body.setContentsMargins(28, 24, 28, 24)
         self.body.setSpacing(16)
-        self.body.addWidget(label(title, role="title"))
+        self.title_label = label(i18n.t(title), role="title")
+        self.body.addWidget(self.title_label)
         self.setWidget(self._content)
         self.viewport().installEventFilter(self)
 
@@ -183,17 +194,44 @@ class LanguageSwitch(QWidget):
 class LookPicker(QWidget):
     """The skin, then dark, light or as in Windows and the accent color (for the standard skin).
 
-    `changed` carries (mode, accent) and `skin_changed` the skin's name.
+    `changed` carries (mode, accent), `skin_changed` the skin's name and `layout_changed`
+    the playback layout (player or classic).
     """
 
     changed = Signal(str, str)
     skin_changed = Signal(str)
+    layout_changed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
+
+        column.addWidget(label(i18n.t("Playback view"), role="subtitle"))
+        layouts = QHBoxLayout()
+        layouts.setSpacing(2)
+        self._layouts = QButtonGroup(self)
+        self.layout_buttons: dict[str, QPushButton] = {}
+        for name, title, tip in (
+            ("player", i18n.t("Player"), i18n.t("Like a music app: the cover beside the track")),
+            (
+                "compact",
+                i18n.t("Compact"),
+                i18n.t("A big cover and the rest under it, in one column"),
+            ),
+            ("classic", i18n.t("Classic"), i18n.t("Everything in one compact card")),
+        ):
+            choice = button(title, kind="lang")
+            choice.setCheckable(True)
+            choice.setToolTip(tip)
+            choice.clicked.connect(lambda _checked=False, n=name: self._pick_layout(n))
+            self._layouts.addButton(choice)
+            self.layout_buttons[name] = choice
+            layouts.addWidget(choice)
+        layouts.addStretch(1)
+        column.addLayout(layouts)
+        self.layout_buttons[theme.layout].setChecked(True)
 
         column.addWidget(label(i18n.t("Skin"), role="subtitle"))
         grid = QGridLayout()
@@ -279,12 +317,15 @@ class LookPicker(QWidget):
         if name != theme.skin_name:
             self.skin_changed.emit(name)
 
+    def _pick_layout(self, name: str) -> None:
+        if name != theme.layout:
+            self.layout_changed.emit(name)
+
 
 # The skins' names as the picker shows them, in the order of theme.skins.SKINS.
 SKIN_TITLES = {
     "standard": "Standard",
     "stage": "Stage",
-    "discord": "Like Discord",
     "air": "Air",
     "bento": "Bento",
     "hifi": "Hi-Fi deck",

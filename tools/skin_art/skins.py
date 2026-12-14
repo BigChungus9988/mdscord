@@ -292,7 +292,7 @@ def client_window(skin: Skin, path):
         skin.write(c, 82, ry + 25, artist, 11.5, "muted", 400)
         skin.write(c, W - 36, ry + 16, dur, 12, "muted", 500, anchor="rs")
         ry += 40
-    skin.write(c, 20, 766, "Роман", 12, "text", 600)
+    skin.write(c, 20, 766, "Аня", 12, "text", 600)
     x = W - 20
     for label in T["footer"]:
         wdt = skin.write(c, x, 766, label, 12, "muted", 500, anchor="rs")

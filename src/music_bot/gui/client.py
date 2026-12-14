@@ -125,6 +125,7 @@ class ClientWindow(QMainWindow):
             loaded = load_settings()
             i18n.set_language(loaded.language)
             theme.apply(theme.ASSETS, loaded.theme, loaded.accent, loaded.skin)
+            theme.set_layout(loaded.layout)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
         self.media = MediaControls(lambda: self.playback, lambda: int(self.winId()))
@@ -191,25 +192,25 @@ class ClientWindow(QMainWindow):
         scroll.setWidget(content)
         layout.addWidget(scroll, stretch=1)
 
+        # The status on the left and the one big button on the right, as in the mockups.
         card = Card()
         row = QHBoxLayout()
-        row.setSpacing(12)
+        row.setSpacing(14)
         self.dot = StatusDot()
-        row.addWidget(self.dot, alignment=Qt.AlignmentFlag.AlignTop)
+        row.addWidget(self.dot, alignment=Qt.AlignmentFlag.AlignVCenter)
         texts = QVBoxLayout()
-        texts.setSpacing(4)
+        texts.setSpacing(2)
         self.status_title = label(role="statusTitle")
         self.status_detail = label(role="muted")
         texts.addWidget(self.status_title)
         texts.addWidget(self.status_detail)
         row.addLayout(texts, stretch=1)
-        card.body.addLayout(row)
-
         self.toggle = button(t(START_TEXT), kind="primary")
-        self.toggle.setMinimumHeight(64)
-        self.toggle.setStyleSheet("font-size: 14pt;")
+        self.toggle.setProperty("toggle", "true")
+        self.toggle.setMinimumHeight(48)
         self.toggle.clicked.connect(self.toggle_bot)
-        card.body.addWidget(self.toggle)
+        row.addWidget(self.toggle, alignment=Qt.AlignmentFlag.AlignVCenter)
+        card.body.addLayout(row)
         self.take_over = button(t("Take over the bot"))
         self.take_over.setMinimumHeight(40)
         self.take_over.setToolTip(t("The music will stop there and start here"))
@@ -218,13 +219,22 @@ class ClientWindow(QMainWindow):
         card.body.addWidget(self.take_over)
         self.host_line = label(role="muted")
         card.body.addWidget(self.host_line)
+        self.host_line.hide()  # shown when it has something to say
         cards.addWidget(card)
 
-        self.playback = PlaybackPanel(self.root_dir / self._log_dir)
+        self.playback = PlaybackPanel(
+            self.root_dir / self._log_dir,
+            player=theme.player_layout(),
+            wide=theme.wide_layout(),
+        )
         cards.addWidget(self.playback)
         self.playback.changed.connect(self._refresh_media)
         self.library = LibraryCard(self.playback, self.root_dir / self._log_dir)
-        cards.addWidget(self.library)
+        self.playback.save_requested.connect(self.library.save_queue_now)
+        if self.playback.player:
+            self.playback.add_beside(self.library)
+        else:
+            cards.addWidget(self.library)
 
         help_card = Card(t("How to listen"))
         steps = QVBoxLayout()
@@ -256,7 +266,7 @@ class ClientWindow(QMainWindow):
         self._show_version()
 
         footer = QHBoxLayout()
-        self.name_label = label(role="muted")
+        self.name_label = label(role="footerName", wrap=False)
         footer.addWidget(self.name_label, stretch=1)
         rename = button(t("Change name"), kind="link")
         rename.clicked.connect(self.change_name)
@@ -315,6 +325,7 @@ class ClientWindow(QMainWindow):
         picker.setContentsMargins(10, 8, 10, 8)
         picker.changed.connect(lambda mode, accent: (menu.close(), self.set_look(mode, accent)))
         picker.skin_changed.connect(lambda name: (menu.close(), self.set_skin(name)))
+        picker.layout_changed.connect(lambda name: (menu.close(), self.set_layout(name)))
         action = QWidgetAction(menu)
         action.setDefaultWidget(picker)
         menu.addAction(action)
@@ -337,6 +348,16 @@ class ClientWindow(QMainWindow):
         update_env_file(
             self.root_dir / ".env",
             {"SKIN": theme.skin_name},
+            example_path=self.root_dir / ".env.example",
+        )
+        self._redraw_look()
+
+    def set_layout(self, name: str) -> None:
+        """Switch the playback part to the player or the classic card, and remember it in .env."""
+        theme.set_layout(name)
+        update_env_file(
+            self.root_dir / ".env",
+            {"LAYOUT": theme.layout},
             example_path=self.root_dir / ".env.example",
         )
         self._redraw_look()
@@ -392,7 +413,9 @@ class ClientWindow(QMainWindow):
             else None
         )
         name = self.settings.display_host_name if self.settings is not None else ""
-        self.name_label.setText(
+        # Just the name, as in the mockups; the sentence is in the tooltip.
+        self.name_label.setText(name or t("No name"))
+        self.name_label.setToolTip(
             t("Others see you as: {name}", name=name)
             if name
             else t("No name set: others will see “no name”.")
@@ -425,7 +448,7 @@ class ClientWindow(QMainWindow):
             self.hosting.deleteLater()
             self.hosting = None
         if self._hosting_factory is None or not self._ready:
-            self.host_line.setText("")
+            self._set_host_line("")
             return
         assert self.settings is not None
         if self._session is None:
@@ -433,7 +456,7 @@ class ClientWindow(QMainWindow):
         self.hosting = HostingWatch(self._hosting_factory(self.settings, self._session), self)
         self.hosting.view_changed.connect(self._on_hosting_view)
         self.hosting.takeover_requested.connect(self._on_takeover_requested)
-        self.host_line.setText(describe(None))
+        self._set_host_line(describe(None))
         self.hosting.refresh()
 
     def _save_name(self, name: str) -> None:
@@ -464,6 +487,10 @@ class ClientWindow(QMainWindow):
         self.status_title.setText(title)
         self.status_detail.setText(detail)
 
+    def _set_host_line(self, text: str) -> None:
+        self.host_line.setText(text)
+        self.host_line.setVisible(bool(text))
+
     def _set_toggle(self, text: str, *, primary: bool, enabled: bool) -> None:
         self.toggle.setText(text)
         self.toggle.setEnabled(enabled)
@@ -493,7 +520,7 @@ class ClientWindow(QMainWindow):
             self._set_toggle(t(START_TEXT), primary=True, enabled=True)
 
     def _on_hosting_view(self, view: View) -> None:
-        self.host_line.setText(describe(view))
+        self._set_host_line(describe(view))
         idle = not self.runner.running and not self._waiting_for_host
         self.take_over.setVisible(view.kind == "other" and idle)
         if idle and self._ready and self._handover_to is None:

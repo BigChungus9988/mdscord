@@ -293,7 +293,7 @@ class HiFi(Skin):
         for sx, sy in ((22, H - 206), (202, H - 206), (22, H - 110), (202, H - 110)):
             screw(c, sx, sy)
         c.text(30, H - 182, "ХОСТ", 9.5, 800, "#5d6168", tracking=2)
-        c.text(30, H - 162, "РОМАН · ЭТОТ ПК", 12, 800, "#2a2a2c", tracking=0.6)
+        c.text(30, H - 162, "АНЯ · ЭТОТ ПК", 12, 800, "#2a2a2c", tracking=0.6)
         lcd(c, 30, H - 150, 164, 34)
         lcd_text(c, 42, H - 127, "UP 02:14:07", 15, "#4cff7a")
 

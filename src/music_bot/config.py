@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # the like. Off: the bot writes nothing there, and the answers to slash commands are seen
     # only by the person who typed the command (Discord needs some answer to every command).
     chat_messages: bool = False
+    # A link sent to the bot in a direct message, or posted on a server with the bot mentioned,
+    # goes into the queue (by anyone; the window shows who added it). Discord gives a bot the
+    # text of these two kinds of messages without the Message Content intent.
+    message_links: bool = True
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     log_dir: Path = Path("logs")
 
@@ -53,6 +57,9 @@ class Settings(BaseSettings):
     accent: str = "violet"
     # A whole look instead (standard, stage, discord, air, bento, hifi, synthwave).
     skin: str = "standard"
+    # How the playback part of the window is laid out: player (a big cover, a round play button
+    # and the queue with covers, like a music app) or classic (the compact card).
+    layout: str = "player"
     # The name the others see while this computer hosts the bot ("Hosted by: Anna"). Only what the
     # person typed in the program: nothing is taken from the computer or the Discord account.
     host_name: str | None = None

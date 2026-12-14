@@ -3,12 +3,14 @@
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QInputDialog,
+    QLabel,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -20,10 +22,13 @@ from PySide6.QtWidgets import (
 from ..i18n import t
 from ..library import FILE_NAME, NAME_LIMIT, PLAYLISTS_LIMIT, Library, Playlist
 from ..remote import TrackInfo
-from .playback import ElidedLabel, PlaybackPanel, track_length
+from . import icons, theme
+from .covers import is_web_address
+from .playback import ElidedLabel, PlaybackPanel, added_by, joined, square, track_length
 from .widgets import Card, ResultLabel, button, label
 
 LIST_HEIGHT = 300
+ROW_COVER_SIZE = 40
 
 
 def _ask_name(parent: QWidget, suggested: str) -> str | None:
@@ -48,7 +53,7 @@ class _List(QScrollArea):
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         content = QWidget()
         content.setObjectName("card-content")
-        content.setStyleSheet("background: transparent;")
+        content.setStyleSheet("QWidget#card-content { background: transparent; }")
         self.rows = QVBoxLayout(content)
         self.rows.setContentsMargins(0, 0, 6, 0)
         self.rows.setSpacing(8)
@@ -66,6 +71,9 @@ class _List(QScrollArea):
 
     def add(self, widget: QWidget) -> None:
         self.rows.insertWidget(self.rows.count() - 1, widget)
+        # A row added to a list on screen would show only later, after fit() measured the
+        # rows without it (and the list would shrink to nothing): show it now.
+        widget.show()
 
     def fit(self) -> None:
         """As tall as the rows, up to LIST_HEIGHT; beyond that the rows scroll."""
@@ -81,12 +89,23 @@ class _List(QScrollArea):
         return found
 
 
+def _upper(text: str) -> str:
+    return text.upper() if theme.decor("upper") else text
+
+
 class LibraryCard(Card):
     """Recently played tracks and saved playlists; both start with one click."""
 
+    counts_changed = Signal()  # how many tracks or playlists there are changed
+
     def __init__(self, panel: PlaybackPanel, folder: Path) -> None:
-        super().__init__(t("Recently played and saved"))
+        # The player look shows only the two tabs, like a music app.
+        self.player = panel.player
+        super().__init__(None if self.player else t("Recently played and saved"))
         self.panel = panel
+        # Covers waiting for their picture, by address, for each of the two lists.
+        self._covers: dict[str, dict[str, list[QLabel]]] = {"history": {}, "saved": {}}
+        panel.covers.loaded.connect(self._cover_loaded)
         self.library = Library(folder)
         # Dialogs are attributes so that tests can answer them.
         self.ask_name: Callable[[str], str | None] = lambda suggested: _ask_name(self, suggested)
@@ -96,13 +115,25 @@ class LibraryCard(Card):
         switch = QHBoxLayout()
         switch.setSpacing(2)
         self._tabs = QButtonGroup(self)
-        self.history_tab = button(t("Recently played"), kind="lang")
-        self.saved_tab = button(t("Saved playlists"), kind="lang")
+        if self.player:
+            self.history_tab = button(_upper(t("Recent")), kind="tab")
+            self.saved_tab = button(_upper(t("Playlists")), kind="tab")
+        else:
+            self.history_tab = button(t("Recently played"), kind="lang")
+            self.saved_tab = button(t("Saved playlists"), kind="lang")
         for index, tab in enumerate((self.history_tab, self.saved_tab)):
             tab.setCheckable(True)
             self._tabs.addButton(tab, index)
             switch.addWidget(tab)
         switch.addStretch(1)
+        self.clear_history = (
+            button(t("Clear"), kind="link")
+            if self.player
+            else button(t("Clear history"), kind="link")
+        )
+        self.clear_history.clicked.connect(self._clear_history)
+        if self.player:
+            switch.addWidget(self.clear_history)
         self.body.addLayout(switch)
 
         self.pages = QStackedWidget()
@@ -112,7 +143,7 @@ class LibraryCard(Card):
         self.result = ResultLabel()
         self.body.addWidget(self.result)
 
-        self._tabs.idClicked.connect(self.pages.setCurrentIndex)
+        self._tabs.idClicked.connect(self._tab_picked)
         self.history_tab.setChecked(True)
         panel.changed.connect(self._panel_changed)
         self._draw_history()
@@ -132,12 +163,11 @@ class LibraryCard(Card):
         layout.addWidget(self.history_empty)
         self.history_list = _List()
         layout.addWidget(self.history_list)
-        footer = QHBoxLayout()
-        footer.addStretch(1)
-        self.clear_history = button(t("Clear history"), kind="link")
-        self.clear_history.clicked.connect(self._clear_history)
-        footer.addWidget(self.clear_history)
-        layout.addLayout(footer)
+        if not self.player:
+            footer = QHBoxLayout()
+            footer.addStretch(1)
+            footer.addWidget(self.clear_history)
+            layout.addLayout(footer)
         return page
 
     def _build_saved(self) -> QWidget:
@@ -148,7 +178,7 @@ class LibraryCard(Card):
         top = QHBoxLayout()
         self.save_queue = button(t("Save what plays as a playlist"))
         self.save_queue.setToolTip(t("The current track and the queue after it"))
-        self.save_queue.clicked.connect(self._save_queue)
+        self.save_queue.clicked.connect(self.save_queue_now)
         top.addWidget(self.save_queue)
         top.addStretch(1)
         layout.addLayout(top)
@@ -160,11 +190,27 @@ class LibraryCard(Card):
         layout.addWidget(self.saved_list)
         return page
 
-    def _row(self, title: str, details: str, actions: list[QPushButton]) -> QWidget:
+    def _row(
+        self,
+        title: str,
+        details: str,
+        actions: list[QPushButton],
+        cover_url: str = "",
+        covers: dict[str, list[QLabel]] | None = None,
+    ) -> QWidget:
         row = QWidget()
+        row.setObjectName("libraryRow")
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(8)
+        layout.setSpacing(12 if self.player else 8)
+        if self.player:
+            cover = QLabel("♪")
+            cover.setObjectName("smallCover")
+            cover.setFixedSize(ROW_COVER_SIZE, ROW_COVER_SIZE)
+            cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            layout.addWidget(cover)
+            if covers is not None and is_web_address(cover_url):
+                covers.setdefault(cover_url, []).append(cover)
         names = QVBoxLayout()
         names.setSpacing(0)
         names.addWidget(ElidedLabel(title))
@@ -176,10 +222,20 @@ class LibraryCard(Card):
         return row
 
     def _play_buttons(self, tracks: Callable[[], list[TrackInfo]]) -> list[QPushButton]:
-        play = button(t("Play"))
+        if self.player:
+            # Round icon buttons, like a music app: play now, and add to the queue.
+            play, add = button("", kind="round"), button("", kind="round")
+            color = theme.color("roundIcon", theme.color("text"))
+            play.setIcon(icons.icon("play", color, 12))
+            add.setIcon(icons.icon("plus", color, 14))
+            for widget in (play, add):
+                widget.setFixedSize(30, 30)
+                widget.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            play = button(t("Play"))
+            add = button(t("Add"))
         play.setToolTip(t("Play now"))
         play.clicked.connect(lambda: self._play(tracks(), now=True))
-        add = button(t("Add"))
         add.setToolTip(t("Add to queue"))
         add.clicked.connect(lambda: self._play(tracks(), now=False))
         self._buttons += [play, add]
@@ -196,32 +252,82 @@ class LibraryCard(Card):
     def _draw_history(self) -> None:
         self._forget_buttons(self.history_list)
         self.history_list.clear()
+        covers = self._covers["history"] = {}
         for track in self.library.history:
-            details = " · ".join(part for part in (track.uploader, track_length(track)) if part)
+            details = joined(track.uploader, track_length(track), added_by(track))
             buttons = self._play_buttons(lambda track=track: [track])
-            self.history_list.add(self._row(track.title or track.url, details, buttons))
+            self.history_list.add(
+                self._row(track.title or track.url, details, buttons, track.thumbnail, covers)
+            )
         self.history_list.fit()
         has_history = bool(self.library.history)
         self.history_empty.setVisible(not has_history)
         self.history_list.setVisible(has_history)
-        self.clear_history.setVisible(has_history)
+        self._show_clear()
         self._enable()
+        self._load_covers()
+        self.counts_changed.emit()
 
     def _draw_saved(self) -> None:
         self._forget_buttons(self.saved_list)
         self.saved_list.clear()
+        covers = self._covers["saved"] = {}
         for playlist in self.library.playlists:
             buttons = self._play_buttons(lambda playlist=playlist: list(playlist.tracks))
             delete = button("✕", kind="icon")
             delete.setToolTip(t("Delete the playlist"))
             delete.clicked.connect(lambda _checked=False, p=playlist: self._delete(p))
             details = t("Tracks: {count}", count=len(playlist.tracks))
-            self.saved_list.add(self._row(playlist.name, details, [*buttons, delete]))
+            cover = next((track.thumbnail for track in playlist.tracks if track.thumbnail), "")
+            row = self._row(playlist.name, details, [*buttons, delete], cover, covers)
+            self.saved_list.add(row)
         self.saved_list.fit()
         has_saved = bool(self.library.playlists)
         self.saved_empty.setVisible(not has_saved)
         self.saved_list.setVisible(has_saved)
         self._enable()
+        self._load_covers()
+        self.counts_changed.emit()
+
+    def _tab_picked(self, index: int) -> None:
+        self.pages.setCurrentIndex(index)
+        self._show_clear()
+
+    def _show_clear(self) -> None:
+        on_history = not self.player or self.pages.currentIndex() == 0
+        self.clear_history.setVisible(bool(self.library.history) and on_history)
+
+    def show_tab(self, name: str) -> None:
+        """Open the recent tracks ("history") or the saved playlists ("saved")."""
+        tab = self.saved_tab if name == "saved" else self.history_tab
+        tab.setChecked(True)
+        self._tab_picked(1 if name == "saved" else 0)
+
+    def history_count(self) -> int:
+        return len(self.library.history)
+
+    def playlist_count(self) -> int:
+        return len(self.library.playlists)
+
+    def _load_covers(self) -> None:
+        for url in {url for covers in self._covers.values() for url in covers}:
+            data = self.panel.covers.cached(url)
+            if data is not None:
+                self._cover_loaded(url, data)
+            else:
+                self.panel.covers.get(url)
+
+    def _cover_loaded(self, url: str, data: bytes) -> None:
+        labels = [cover for covers in self._covers.values() for cover in covers.get(url, [])]
+        if not labels:
+            return
+        picture = QPixmap()
+        if not picture.loadFromData(data):
+            return
+        small = square(picture, ROW_COVER_SIZE)
+        for cover in labels:
+            cover.setText("")
+            cover.setPixmap(small)
 
     def _forget_buttons(self, rows: _List) -> None:
         inside = {id(widget) for widget in rows.widgets()}
@@ -268,7 +374,7 @@ class LibraryCard(Card):
                 self.result.show_result("error", t("Could not save: {error}", error=error))
             self._draw_history()
 
-    def _save_queue(self) -> None:
+    def save_queue_now(self) -> None:
         tracks = self.panel.playing_tracks()
         if not tracks:
             self.result.show_result("error", t("Nothing is playing to save."))

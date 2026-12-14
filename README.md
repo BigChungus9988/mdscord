@@ -81,9 +81,28 @@ switch it there), and one of six accent colors for buttons and highlights. It ch
 and is saved as `THEME` and `ACCENT` in `.env`.
 
 Above them is the **skin**: a whole look for both windows. Standard is the look above; the
-others are Stage, Like Discord, Air, Bento, Hi-Fi deck and Synthwave, each with its own
+others are Stage, Air, Bento, Hi-Fi deck and Synthwave, each with its own
 colors (the dark/light and accent choice then waits for the standard skin). The skin is saved
 as `SKIN` in `.env`. The skin pictures are drawn by `tools/skin_art` (see its README).
+
+In the player views two skins also draw their own parts. **Hi-Fi deck** shows the track on an
+amber display with two VU meters (they swing with the music's rhythm; the window doesn't hear the
+sound itself), a progress bar of lit segments, square metal keys and a volume knob (drag around
+it, or use the arrow keys when it has focus). **Synthwave** puts a sunset behind the track and
+shows the volume as rising bars. In both, the menu and the card titles are in capitals.
+
+**Playback view** in the same place sets how the music part of both windows looks:
+
+- **Player** (the default) is laid out like a music app: the cover on the left, the track, the
+  progress bar and the buttons beside it, then the queue and "Add music" in two columns, with the
+  recent tracks and playlists under "Add music". When the window is narrower than about 760
+  pixels it folds into one column by itself.
+- **Compact** keeps everything in one column: a big cover with the track and buttons under it.
+- **Classic** puts everything in one small card.
+
+It is saved as `LAYOUT` in `.env`. In both player views the bot's state on the Bot page is one
+line across the top, with "Check" and "Start bot" beside it. While the volume slider is dragged,
+the bot hears the new level as it moves.
 
 ### Client MusicBot.exe
 
@@ -241,6 +260,22 @@ been empty for a while or nobody is left in the channel; each of these can be tu
 checkbox on the Settings page, and its time is set next to it. Spotify links are not supported:
 Spotify doesn't give out the audio. Type the track name instead.
 
+**A link in a message.** Anyone can send the bot a link in a direct message, or post a link on the
+server with the bot mentioned (`@Music Bot https://…`), and the track goes into the queue. On the
+server it goes to where the bot plays there, or the bot joins the sender's voice channel. In a
+direct message it goes to the server where the sender sits in a voice channel, or to the one place
+the bot plays now; if neither, it is not added. At most 5 links per message; a link that doesn't
+open is skipped and the others still go in. In a direct message the bot always answers in words:
+the track's place in the queue ("Added at place 4: …", or "Playing now: …"), for a playlist or
+several links how many were added and which places they took, and how many links were skipped;
+or why nothing was added. On a server it answers with a reaction, 🎶 when it queued the track and
+⚠️ when it couldn't (the reason is in the bot's log), and with a reply only when
+`CHAT_MESSAGES=true`. Discord shows a bot the text of these two kinds of
+messages without the Message Content intent, so nothing needs turning on in the Developer Portal;
+mention the bot itself from the @ list, not its role. `MESSAGE_LINKS=false` in `.env` turns this
+off. The queue, the track under the cover and Recently played in both windows say who added each
+track: the Discord username, or the name typed in the window for tracks added there.
+
 While the music plays through your computer, the keyboard's media keys (play/pause, next,
 previous) control it, and the tray icon's menu shows the current track with Pause, Next and
 Previous, so the window doesn't have to be open. Meanwhile other programs don't get these keys;
@@ -319,7 +354,7 @@ uv run basedpyright     # type check
 | `hosting.py` | Who hosts the bot: the service message in Discord, marks, handing the bot over |
 | `remote.py` | Requests from the window to the bot on the same computer (play, search, queue, seek, volume) |
 | `i18n.py`, `locales.py` | `t()` and the Ukrainian and Russian translations |
-| `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme and `skins.py` |
+| `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme, `skins.py`, the sidebar (`side.py`), drawn parts (`decor.py`) and icons (`icons.py`) |
 | `runner.py`, `supervisor.py` | The bot process for the window: yt-dlp updates, restart after a crash |
 | `control.py`, `winjob.py` | Locks against running twice, stopping, the bot doesn't outlive the window |
 | `token_setup.py`, `envfile.py` | Token check, invite link, writing `.env` |
