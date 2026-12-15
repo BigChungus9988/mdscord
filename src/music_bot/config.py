@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     # How the playback part of the window is laid out: player (a big cover, a round play button
     # and the queue with covers, like a music app) or classic (the compact card).
     layout: str = "player"
+    # Whether a skin's picture moves (the Synthwave sunset: the floor, the stars, the sun).
+    # It is drawn 25 times a second while the window shows it; false keeps it still.
+    animation: bool = True
     # The name the others see while this computer hosts the bot ("Hosted by: Anna"). Only what the
     # person typed in the program: nothing is taken from the computer or the Discord account.
     host_name: str | None = None

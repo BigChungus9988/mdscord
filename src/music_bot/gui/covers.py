@@ -2,8 +2,8 @@
 
 import threading
 import urllib.request
-from collections import OrderedDict
-from collections.abc import Callable
+from collections import OrderedDict, deque
+from collections.abc import Callable, Iterable
 from urllib.parse import urlparse
 
 from PySide6.QtCore import QObject, Signal
@@ -11,7 +11,10 @@ from PySide6.QtCore import QObject, Signal
 # Covers are small pictures; anything bigger is not a cover.
 MAX_COVER_BYTES = 2 * 1024 * 1024
 FETCH_TIMEOUT_SECONDS = 10
-CACHE_SIZE = 30
+# Enough for the queue the window shows (50), the recent tracks (100) and the playlists.
+CACHE_SIZE = 240
+# Downloads at a time; the rest wait their turn, the rows on the screen first.
+MAX_DOWNLOADS = 4
 
 Fetch = Callable[[str], bytes]
 Start = Callable[[Callable[[], None]], None]
@@ -36,7 +39,11 @@ def is_web_address(url: str) -> bool:
 
 
 class CoverLoader(QObject):
-    """Ask for a cover with get(); `loaded` brings its bytes (empty when it could not be had)."""
+    """Ask for a cover with get(); `loaded` brings its bytes (empty when it could not be had).
+
+    At most MAX_DOWNLOADS run at once (a long queue used to start one download per row, and
+    the picture server turned many of them away); the others wait in line.
+    """
 
     loaded = Signal(str, bytes)
     _arrived = Signal(str, bytes)  # from the download thread
@@ -46,7 +53,9 @@ class CoverLoader(QObject):
         self._fetch = fetch
         self._start = start
         self._cache: OrderedDict[str, bytes] = OrderedDict()
-        self._loading: set[str] = set()
+        self._loading: set[str] = set()  # waiting or downloading
+        self._waiting: deque[str] = deque()
+        self._running = 0
         # The loader lives in the window's thread, so this runs there, not in the download one.
         self._arrived.connect(self._done)
 
@@ -56,7 +65,8 @@ class CoverLoader(QObject):
             self._cache.move_to_end(url)
         return data
 
-    def get(self, url: str) -> None:
+    def get(self, url: str, *, first: bool = False) -> None:
+        """Load this cover; `first`: before the ones already waiting (the big cover)."""
         if not is_web_address(url):
             self.loaded.emit(url, b"")
             return
@@ -64,22 +74,47 @@ class CoverLoader(QObject):
             self.loaded.emit(url, data)
             return
         if url in self._loading:
+            if first:
+                self.prefer([url])
             return
         self._loading.add(url)
+        if first:
+            self._waiting.appendleft(url)
+        else:
+            self._waiting.append(url)
+        self._pump()
 
-        def work() -> None:
-            try:
-                data = self._fetch(url)
-            except Exception:  # no cover is fine, whatever the reason
-                data = b""
-            self._arrived.emit(url, data)
+    def prefer(self, urls: Iterable[str]) -> None:
+        """Move these waiting covers (the rows on the screen now) to the front of the line."""
+        for url in reversed(list(urls)):
+            if url in self._waiting:
+                self._waiting.remove(url)
+                self._waiting.appendleft(url)
 
-        self._start(work)
+    @property
+    def waiting(self) -> int:
+        return len(self._waiting)
+
+    def _pump(self) -> None:
+        while self._running < MAX_DOWNLOADS and self._waiting:
+            url = self._waiting.popleft()
+            self._running += 1
+
+            def work(url: str = url) -> None:
+                try:
+                    data = self._fetch(url)
+                except Exception:  # no cover is fine, whatever the reason
+                    data = b""
+                self._arrived.emit(url, data)
+
+            self._start(work)
 
     def _done(self, url: str, data: bytes) -> None:
+        self._running = max(0, self._running - 1)
         self._loading.discard(url)
         if data:
             self._cache[url] = data
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
         self.loaded.emit(url, data)
+        self._pump()

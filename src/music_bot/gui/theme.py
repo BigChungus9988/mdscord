@@ -135,6 +135,16 @@ def set_layout(value: str | None) -> None:
     layout = clean_layout(value)
 
 
+# Whether the skins' pictures move (the Synthwave sunset); see Settings.animation.
+animation = True
+
+
+def set_animation(on: bool) -> None:
+    """Let the skins' pictures move, or keep them still, in the windows built from now on."""
+    global animation
+    animation = bool(on)
+
+
 def player_layout() -> bool:
     """The look of a music app: wide (player) or in one column (compact)."""
     return layout in ("player", "compact")
@@ -148,24 +158,27 @@ def wide_layout() -> bool:
 # Window sizes for each layout, as (width, height): the smallest the layout still fits in,
 # the size it opens at (and gets when the layout is picked) and the largest it still fills.
 # The main window has the menu on the left; the client window has the cards alone.
-WINDOW_SIZES: dict[str, dict[str, tuple[tuple[int, int], tuple[int, int], tuple[int, int]]]] = {
+# The smallest, usual and largest size of each window in each layout. The player has no
+# largest size: it fills the screen when maximized (Windows greys out the Maximize button of
+# a window that has a largest size). The narrow layouts stay narrow.
+Size = tuple[int, int]
+WINDOW_SIZES: dict[str, dict[str, tuple[Size, Size, Size | None]]] = {
     "client": {
-        "player": ((1000, 680), (1200, 860), (2560, 1600)),
+        "player": ((1000, 680), (1200, 860), None),
         "compact": ((500, 700), (580, 900), (760, 1320)),
         "classic": ((480, 600), (560, 860), (760, 1320)),
     },
     "main": {
-        "player": ((1240, 720), (1440, 900), (2560, 1600)),
+        "player": ((1240, 720), (1440, 900), None),
         "compact": ((900, 640), (1040, 880), (1240, 1320)),
         "classic": ((880, 600), (1040, 860), (1240, 1320)),
     },
 }
 
 
-def window_sizes(
-    kind: str, for_layout: str | None = None
-) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
-    """The smallest, usual and largest size of a window ("client" or "main") in a layout."""
+def window_sizes(kind: str, for_layout: str | None = None) -> tuple[Size, Size, Size | None]:
+    """The smallest, usual and largest size (None: no limit) of a window ("client" or "main")
+    in a layout."""
     return WINDOW_SIZES[kind][clean_layout(for_layout or layout)]
 
 
@@ -447,11 +460,17 @@ def style_sheet(assets: Path) -> str:
 
 
 def art(kind: str) -> Path | None:
-    """The skin's picture for the sidebar ("side"), by the name ("head") or the track ("hero")."""
+    """The skin's picture for the sidebar ("side"), by the name ("head") or behind the track
+    ("hero" and, in front of it, "hero_front")."""
     skin = current_skin()
     if skin is None:
         return None
-    name = {"side": skin.side_art, "head": skin.head_art, "hero": skin.hero_art}.get(kind)
+    name = {
+        "side": skin.side_art,
+        "head": skin.head_art,
+        "hero": skin.hero_art,
+        "hero_front": skin.hero_front_art,
+    }.get(kind)
     if name is None:
         return None
     path = ASSETS / "skins" / name

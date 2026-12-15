@@ -383,6 +383,11 @@ class MusicCog(commands.Cog):
             channels=tuple(sort_channels(channels)),
             current=track_info(current) if current is not None else None,
             position=round(player.position, 1) if player is not None else 0.0,
+            moving=player is not None and player.position_moving,
+            problem=player.last_problem[1] if player is not None and player.last_problem else "",
+            problem_at=player.last_problem[0]
+            if player is not None and player.last_problem
+            else 0.0,
             can_seek=player is not None and player.can_seek(),
             volume=round((player.volume if player is not None else self.volume) * 100),
             queue=tuple(track_info(track) for track in player.queue.snapshot()[:QUEUE_LIMIT])
@@ -420,6 +425,11 @@ class MusicCog(commands.Cog):
                 position=player.queue.find(track.id, to) + 1,
                 title=track.title,
             )
+        if request.action == "shuffle":
+            if len(player.queue) < 2:
+                raise MusicError(t("Too few tracks in the queue to shuffle."))
+            player.queue.shuffle()
+            return t("Queue shuffled.")
         if request.action == "seek":
             if not player.seek(_finite(request.value)):
                 raise MusicError(t("This track can't be rewound."))
@@ -439,6 +449,15 @@ class MusicCog(commands.Cog):
         if track is None:
             raise MusicError(t(_NO_PREVIOUS))
         return t("Back to: {title}", title=track.title)
+
+    def remote_queue(self) -> tuple[str, tuple[TrackInfo, ...]]:
+        """The current track and every track after it, for a playlist saved in the window."""
+        player = self.active_player()
+        if player is None:
+            return "", ()
+        current = [player.current] if player.current is not None else []
+        tracks = tuple(track_info(track) for track in [*current, *player.queue.snapshot()])
+        return "", tracks
 
     async def remote_search(self, request: RemoteRequest) -> tuple[str, tuple[TrackInfo, ...]]:
         """A few search results for the window to choose from."""

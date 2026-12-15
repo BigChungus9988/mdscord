@@ -1,5 +1,6 @@
 """Recently played tracks and saved playlists under the playback card, one click to start."""
 
+import random
 from collections.abc import Callable
 from pathlib import Path
 
@@ -22,7 +23,7 @@ from PySide6.QtWidgets import (
 
 from ..i18n import t
 from ..library import FILE_NAME, NAME_LIMIT, PLAYLISTS_LIMIT, Library, Playlist
-from ..remote import TrackInfo
+from ..remote import TRACKS_LIMIT, TrackInfo
 from . import icons, theme
 from .covers import is_web_address
 from .playback import ElidedLabel, PlaybackPanel, added_by, joined, square, track_length
@@ -43,6 +44,13 @@ def _ask_name(parent: QWidget, suggested: str) -> str | None:
 def _confirm(parent: QWidget, question: str) -> bool:
     answer = QMessageBox.question(parent, t("Saved playlists"), question)
     return answer == QMessageBox.StandardButton.Yes
+
+
+def shuffled(tracks: list[TrackInfo]) -> list[TrackInfo]:
+    """The same tracks in a random order."""
+    mixed = list(tracks)
+    random.shuffle(mixed)
+    return mixed
 
 
 class _List(QScrollArea):
@@ -238,7 +246,10 @@ class LibraryCard(Card):
             layout.addWidget(action)
         return row
 
-    def _play_buttons(self, tracks: Callable[[], list[TrackInfo]]) -> list[QPushButton]:
+    def _play_buttons(
+        self, tracks: Callable[[], list[TrackInfo]], *, shuffle: bool = False
+    ) -> list[QPushButton]:
+        """Play now and add to the queue; with `shuffle`, also play in a random order."""
         if self.player:
             # Round icon buttons, like a music app: play now, and add to the queue.
             play, add = button("", kind="round"), button("", kind="round")
@@ -255,8 +266,23 @@ class LibraryCard(Card):
         play.clicked.connect(lambda: self._play(tracks(), now=True))
         add.setToolTip(t("Add to queue"))
         add.clicked.connect(lambda: self._play(tracks(), now=False))
-        self._buttons += [play, add]
-        return [play, add]
+        made = [play, add]
+        if shuffle:
+            if self.player:
+                mixed = button("", kind="round")
+                mixed.setIcon(
+                    icons.icon("shuffle", theme.color("roundIcon", theme.color("text")), 14)
+                )
+                mixed.setFixedSize(30, 30)
+                mixed.setCursor(Qt.CursorShape.PointingHandCursor)
+            else:
+                mixed = button(t("Shuffle"))
+            mixed.setToolTip(t("Play now in a random order"))
+            mixed.setAccessibleName(t("Play now in a random order"))
+            mixed.clicked.connect(lambda: self._play(shuffled(tracks()), now=True))
+            made.insert(1, mixed)
+        self._buttons += made
+        return made
 
     # ----- drawing -----
 
@@ -290,7 +316,9 @@ class LibraryCard(Card):
         self.saved_list.clear()
         covers = self._covers["saved"] = {}
         for playlist in self.library.playlists:
-            buttons = self._play_buttons(lambda playlist=playlist: list(playlist.tracks))
+            buttons = self._play_buttons(
+                lambda playlist=playlist: list(playlist.tracks), shuffle=True
+            )
             delete = button("✕", kind="icon")
             delete.setToolTip(t("Delete the playlist"))
             delete.clicked.connect(lambda _checked=False, p=playlist: self._delete(p))
@@ -396,16 +424,39 @@ class LibraryCard(Card):
         if not tracks:
             self.result.show_result("error", t("Nothing is playing to save."))
             return
-        # The bot reports only the start of a long queue: say so before saving less than plays.
         total = max(self.panel.playing_count(), len(tracks))
-        if total > len(tracks) and not self.confirm(
-            t(
+        if total > len(tracks):
+            # The bot reports only the start of a long queue: ask it for the whole of it.
+            started = self.panel.fetch_queue(lambda whole: self._save_queue(whole, tracks, total))
+            if started:
+                self.result.show_result("busy", t("Getting the whole queue…"))
+                return
+        self._save_queue(tracks, tracks, total)
+
+    def _save_queue(
+        self, whole: list[TrackInfo] | None, start: list[TrackInfo], counted: int
+    ) -> None:
+        """Save what plays: `whole` from the bot, or (a bot that could not send it) `start` of
+        the `counted` tracks."""
+        self.result.show_result("", "")
+        tracks = whole if whole else start
+        # The bot's whole queue is the count; otherwise the state's count of what waits.
+        total = len(whole) if whole else max(counted, len(start))
+        question = ""
+        if whole is None and total > len(tracks):
+            question = t(
                 "Only the first {count} of {total} tracks can be saved: the bot reports "
                 "the start of a long queue. Save them?",
                 count=len(tracks),
                 total=total,
             )
-        ):
+        elif len(tracks) > TRACKS_LIMIT:
+            question = t(
+                "A playlist holds up to {limit} tracks. Save the first {limit} of {total}?",
+                limit=TRACKS_LIMIT,
+                total=len(tracks),
+            )
+        if question and not self.confirm(question):
             return
         name = self.ask_name(tracks[0].title[:NAME_LIMIT])
         if not name:

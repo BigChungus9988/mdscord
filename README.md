@@ -36,7 +36,12 @@ While the music runs through your computer, the **Playback** card in the window 
   song name and press **Search** (or Enter) to see about five matches, then press **Play** or
   **Add** next to the one you want. If the bot is not in a voice channel yet, pick one from the
   list (channels with people in them come first).
-- **Up next:** the queue. Drag a row to move it, press × to remove it.
+- **Up next:** the queue, with a cover on every row. Drag a row to move it, press × to remove
+  it, and press the crossed arrows to shuffle it.
+
+When the bot skips a track it can't play (an 18+ video, a deleted or private one), the window says
+which track and why. If YouTube asks to sign in, the **YouTube cookies** link under "How to listen"
+takes the cookies from Firefox, as described in [YouTube cookies](#youtube-cookies).
 
 On a computer that does not host the bot the card is disabled: use `/play` in Discord there.
 
@@ -88,8 +93,14 @@ as `SKIN` in `.env`. The skin pictures are drawn by `tools/skin_art` (see its RE
 In the player views two skins also draw their own parts. **Hi-Fi deck** shows the track on an
 amber display with two VU meters (they swing with the music's rhythm; the window doesn't hear the
 sound itself), a progress bar of lit segments, square metal keys and a volume knob (drag around
-it, or use the arrow keys when it has focus). **Synthwave** puts a sunset behind the track and
-shows the volume as rising bars. In both, the menu and the card titles are in capitals.
+it, or use the arrow keys when it has focus). **Synthwave** puts a moving sunset behind the
+track (the floor runs toward you, the stars twinkle and the sun glows) and shows the volume as
+rising bars. In both, the menu and the card titles are in capitals.
+
+The sunset moves only while the window is on the screen: it stops when the window is minimized
+or hidden in the tray. On a slow computer it draws fewer frames a second by itself.
+**Animate the background** (shown in Appearance with the Synthwave skin) keeps it still; it is
+saved as `ANIMATION=false` in `.env`.
 
 **Playback view** in the same place sets how the music part of both windows looks:
 
@@ -100,12 +111,15 @@ shows the volume as rising bars. In both, the menu and the card titles are in ca
 - **Compact** keeps everything in one column: a big cover with the track and buttons under it.
 - **Classic** puts everything in one small card.
 
-Picking a view also gives the window that view's size, and each view has its own smallest and
-largest size, so stretching the window can't squeeze the cards or leave a wide empty area:
+Picking a view also gives the window that view's size, and each view has its own smallest size,
+so making the window smaller can't squeeze the cards. The Player view has no largest size: it can
+be maximized to fill any screen (the track and the progress bar then stay a comfortable length).
+Compact and Classic are narrow views with a largest size, so Windows greys out their Maximize
+button:
 
 | View | Music Bot (client) window | Main window |
 | --- | --- | --- |
-| Player | 1200 × 860; from 1000 × 680 up to 2560 × 1600 | 1440 × 900; from 1240 × 720 up to 2560 × 1600 |
+| Player | 1200 × 860; from 1000 × 680, maximizes | 1440 × 900; from 1240 × 720, maximizes |
 | Compact | 580 × 900; from 500 × 700 up to 760 × 1320 | 1040 × 880; from 900 × 640 up to 1240 × 1320 |
 | Classic | 560 × 860; from 480 × 600 up to 760 × 1320 | 1040 × 860; from 880 × 600 up to 1240 × 1320 |
 
@@ -200,7 +214,8 @@ Needed only when YouTube asks the bot to sign in. Each person who hosts the bot 
 own computer; nothing goes into the client exe.
 
 1. Sign in to YouTube in **Firefox**, better with a spare Google account.
-2. On the **Settings** page press **Take cookies from Firefox**. If the bot is running, restart it.
+2. On the **Settings** page press **Take cookies from Firefox** (in the client MusicBot.exe: the
+   **YouTube cookies** link under "How to listen"). If the bot is running, restart it.
 
 What happens to the cookies:
 
@@ -296,8 +311,9 @@ turn them off with the media keys checkbox on the Settings page if you need them
 
 Under Playback (in both windows), **Recently played and saved** keeps the last 100 tracks that
 played through this computer, whoever asked for them, and your saved playlists: **Save what
-plays as a playlist** saves the current track and the queue under a name. **Play** and **Add**
-start a track or a whole playlist with one click, without searching again. Only titles and links
+plays as a playlist** saves the current track and the whole queue under a name (a playlist holds
+up to 200 tracks). **Play** and **Add** start a track or a whole playlist with one click, without
+searching again, and the crossed arrows next to a playlist play it in a random order. Only titles and links
 are kept, in `logs/library.json` on this computer; a code update keeps them, the Transfer archive
 doesn't.
 

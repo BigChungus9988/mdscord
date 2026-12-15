@@ -39,14 +39,16 @@ def synthwave(out: Path) -> None:
     for _ in range(26):
         c.circle(rnd.uniform(2, 218), rnd.uniform(2, 218), rnd.choice([0.5, 0.7, 1.0]), fill="#ffffff" + rnd.choice(["44", "77", "aa"]))
     save(c, out / "synthwave-tile.png")
-    # behind the track in the player look: drawn at the right edge, fading out to the left
-    c = Canvas(430, 240, "#00000000")
-    sunset(c, 0, 0, 430, 240, sun_r=78, horizon=0.6)
-    fade = Canvas(430, 240, "#00000000")
-    fade.gradient(0, 0, 430, 240, 0, [(0, "#000000ff"), (0.45, "#00000000")], angle=0)
-    mask = fade.im.getchannel("A").point(lambda a: 255 - a)
-    c.im.putalpha(Image.composite(c.im.getchannel("A"), Image.new("L", c.im.size, 0), mask))
-    save(c, out / "synthwave-hero.png")
+    hero(out)
+
+
+def hero(out: Path) -> None:
+    """Behind the track in the player look, in two layers: the program draws the stars, the
+    sun's stripes and the grid's moving lines between them, and fades out the left side."""
+    for part in ("back", "front"):
+        c = Canvas(430, 240, "#00000000")
+        sunset(c, 0, 0, 430, 240, sun_r=78, horizon=0.6, part=part)
+        save(c, out / f"synthwave-hero-{part}.png")
 
 
 def hifi(out: Path) -> None:

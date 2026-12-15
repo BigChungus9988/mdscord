@@ -6,6 +6,7 @@ the others see.
 """
 
 import contextlib
+import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from .. import desktop, i18n, version
+from .. import desktop, i18n, version, youtube_cookies
 from ..config import ConfigError, Settings, load_settings
 from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
 from ..envfile import update_env_file
@@ -35,6 +36,7 @@ from ..hosting import View, clean_name
 from ..i18n import t
 from ..runner import BotRunner, Event, Finished, LogLine, Online, Phase, PhaseChanged
 from . import theme
+from .cookies import CookiesDialog, cookies_failed_text, saved_cookies_state
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .library import LibraryCard
@@ -45,6 +47,7 @@ from .widgets import (
     Card,
     LanguageSwitch,
     LookPicker,
+    ResultState,
     StatusDot,
     WindowFit,
     brand_plate,
@@ -75,6 +78,7 @@ UPDATE_CHECK_MS = 30 * 60 * 1000
 
 class _Bridge(QObject):
     runner_event = Signal(object)
+    call = Signal(object)  # a function to run on the window's thread, sent from another one
 
 
 class ClientWindow(QMainWindow):
@@ -116,6 +120,9 @@ class ClientWindow(QMainWindow):
 
         self._bridge = _Bridge()
         self._bridge.runner_event.connect(self._on_runner_event)
+        self._bridge.call.connect(lambda function: function())
+        self.cookies_dialog: CookiesDialog | None = None
+        self._taking_cookies = False
         self.runner = BotRunner(root_dir, self._bridge.runner_event.emit)
 
         self.setWindowTitle(desktop.APP_NAME)
@@ -124,6 +131,7 @@ class ClientWindow(QMainWindow):
             i18n.set_language(loaded.language)
             theme.apply(theme.ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
+            theme.set_animation(loaded.animation)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "client", lambda: getattr(self, "_scroll", None))
         self._fit.apply(resize=True)
@@ -243,6 +251,12 @@ class ClientWindow(QMainWindow):
         ):
             steps.addWidget(label(step, role="step"))
         help_card.body.addLayout(steps)
+        # YouTube may want a signed-in account (18+ videos, "not a bot"): the cookies from
+        # Firefox are taken here, as on the main window's Settings page.
+        steps.addWidget(label(t("If YouTube skips a track and asks to sign in:"), role="step"))
+        self.cookies_link = button(t("YouTube cookies"), kind="link")
+        self.cookies_link.clicked.connect(self.open_cookies)
+        help_card.body.addWidget(self.cookies_link, alignment=Qt.AlignmentFlag.AlignLeft)
         help_card.body.addStretch(1)
 
         version_card = Card(t("Program version"))
@@ -323,6 +337,81 @@ class ClientWindow(QMainWindow):
         )
         self._rebuild()
 
+    # ----- YouTube cookies -----
+
+    @property
+    def _saved_cookies_path(self) -> Path:
+        return self.root_dir / youtube_cookies.SAVED_COOKIES_FILE
+
+    def open_cookies(self) -> None:
+        if self.cookies_dialog is None:
+            dialog = CookiesDialog(self)
+            dialog.box.take_requested.connect(self.take_cookies)
+            dialog.box.delete_requested.connect(self.delete_cookies)
+            self.cookies_dialog = dialog
+        self._refresh_cookies()
+        self.cookies_dialog.show()
+        self.cookies_dialog.raise_()
+        self.cookies_dialog.activateWindow()
+
+    def _refresh_cookies(self) -> None:
+        if self.cookies_dialog is None:
+            return
+        chosen = self.settings.cookies_file if self.settings is not None else None
+        status, can_take, saved = saved_cookies_state(self._saved_cookies_path, chosen)
+        if self._taking_cookies:
+            can_take = saved = False
+        self.cookies_dialog.box.show_saved(status, can_take=can_take, saved=saved)
+
+    def _cookies_result(self, state: ResultState, text: str) -> None:
+        if self.cookies_dialog is not None:
+            self.cookies_dialog.box.result.show_result(state, text)
+
+    def take_cookies(self) -> None:
+        """Read YouTube's cookies from Firefox in the background, then save them encrypted."""
+        if self._taking_cookies:
+            return
+        self._taking_cookies = True
+        self._refresh_cookies()
+        self._cookies_result("busy", t("Reading the cookies from Firefox…"))
+        path = self._saved_cookies_path
+
+        def work() -> None:
+            failed: Exception | None = None
+            try:
+                youtube_cookies.take_from_firefox(path)
+            except Exception as error:  # shown to the person in the window, not raised
+                failed = error
+            self._bridge.call.emit(lambda: self._cookies_taken(failed))
+
+        threading.Thread(target=work, name="take-cookies", daemon=True).start()
+
+    def _cookies_taken(self, error: Exception | None) -> None:
+        self._taking_cookies = False
+        self._refresh_cookies()
+        if error is not None:
+            self._cookies_result("error", cookies_failed_text(error))
+        elif self.runner.running:
+            self._cookies_result(
+                "ok", t("Saved and encrypted. The bot uses them after it restarts.")
+            )
+        else:
+            self._cookies_result("ok", t("Saved and encrypted. The bot will use them."))
+
+    def delete_cookies(self) -> None:
+        try:
+            youtube_cookies.delete(self._saved_cookies_path)
+        except youtube_cookies.CookieError as error:
+            self._cookies_result("error", str(error))
+            return
+        self._refresh_cookies()
+        if self.runner.running:
+            self._cookies_result(
+                "ok", t("Deleted. The bot keeps them in memory until it restarts.")
+            )
+        else:
+            self._cookies_result("ok", t("Deleted."))
+
     # ----- look -----
 
     def _show_look_menu(self) -> None:
@@ -332,6 +421,7 @@ class ClientWindow(QMainWindow):
         picker.changed.connect(lambda mode, accent: (menu.close(), self.set_look(mode, accent)))
         picker.skin_changed.connect(lambda name: (menu.close(), self.set_skin(name)))
         picker.layout_changed.connect(lambda name: (menu.close(), self.set_layout(name)))
+        picker.animation_changed.connect(lambda on: (menu.close(), self.set_animation(on)))
         action = QWidgetAction(menu)
         action.setDefaultWidget(picker)
         menu.addAction(action)
@@ -369,6 +459,16 @@ class ClientWindow(QMainWindow):
         self._redraw_look()
         self._fit.apply(resize=True)
 
+    def set_animation(self, on: bool) -> None:
+        """Let the skin's picture move or keep it still, and remember it in .env."""
+        theme.set_animation(on)
+        update_env_file(
+            self.root_dir / ".env",
+            {"ANIMATION": None if on else "false"},
+            example_path=self.root_dir / ".env.example",
+        )
+        self._redraw_look()
+
     def _system_look_changed(self) -> None:
         if theme.mode == "system":
             theme.apply(theme.ASSETS)
@@ -380,6 +480,10 @@ class ClientWindow(QMainWindow):
 
     def _rebuild(self) -> None:
         """Build the window again (new language or colors), keeping what it shows."""
+        if self.cookies_dialog is not None:  # opened again in the new language when needed
+            self.cookies_dialog.close()
+            self.cookies_dialog.deleteLater()
+            self.cookies_dialog = None
         self._build()
         # Another language or skin may need a wider window (see fit_window).
         self._fit.apply(resize=False)

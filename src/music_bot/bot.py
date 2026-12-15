@@ -36,7 +36,7 @@ def _same_state(state: RemoteState, last: RemoteState) -> bool:
     """Nothing the window shows changed (a track that plays on is not a change)."""
     if dataclasses.replace(state, updated=last.updated, position=last.position) != last:
         return False
-    if state.paused or state.current is None:
+    if state.paused or not state.moving or state.current is None:
         return abs(state.position - last.position) < 0.5
     # While it plays, the position moves with the clock; only a jump (a seek) counts.
     return abs((state.updated - state.position) - (last.updated - last.position)) < 1.0
@@ -190,6 +190,8 @@ class MusicBot(commands.Bot):
         try:
             if request.action == "search":
                 text, results = await cog.remote_search(request)
+            elif request.action == "queue":
+                text, results = cog.remote_queue()
             else:
                 text = await cog.handle_remote(request)
             ok = True

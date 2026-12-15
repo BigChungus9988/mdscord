@@ -28,6 +28,8 @@ Action = Literal[
     "seek",  # value: seconds into the current track
     "volume",  # value: 0 to 100
     "search",  # query; the reply lists what was found
+    "shuffle",  # the tracks waiting in a random order
+    "queue",  # the reply lists the current track and the whole queue (the state has its start)
 ]
 ACTIONS: frozenset[str] = frozenset(get_args(Action))
 
@@ -38,7 +40,8 @@ STATE_REFRESH_SECONDS = 5.0
 STATE_STALE_SECONDS = 15.0
 # A request nobody picked up for this long is from before the bot started: drop it.
 REQUEST_EXPIRY_SECONDS = 30.0
-# How much of the queue the window gets to see.
+# How much of the queue the state shows the window (rewritten every few seconds, so it stays
+# small); the whole queue comes in the reply to a "queue" request.
 QUEUE_LIMIT = 50
 # How many tracks one request may carry: a saved playlist from the window.
 TRACKS_LIMIT = 200
@@ -75,7 +78,7 @@ class RemoteReply:
     id: str
     ok: bool
     text: str
-    results: tuple[TrackInfo, ...] = ()  # what a search found
+    results: tuple[TrackInfo, ...] = ()  # what a search found, or the whole queue
 
 
 @dataclass(frozen=True)
@@ -98,9 +101,15 @@ class RemoteState:
     channels: tuple[VoiceChannelInfo, ...] = ()
     current: TrackInfo | None = None
     position: float = 0.0  # seconds into the current track when the state was written
+    # The position goes on with the clock from `updated`. False while the track loads or
+    # restarts after a seek (and while paused): the window then keeps it where it is.
+    moving: bool = True
     can_seek: bool = False
     volume: int = 100  # percent
     queue: tuple[TrackInfo, ...] = ()  # the first QUEUE_LIMIT tracks waiting
+    # The last track that was skipped (it could not be played) and why, and when (time.time()).
+    problem: str = ""
+    problem_at: float = 0.0
 
     def is_fresh(self, now: float | None = None) -> bool:
         return (now if now is not None else time.time()) - self.updated < STATE_STALE_SECONDS
@@ -214,9 +223,12 @@ def _state_from(data: dict[str, Any]) -> RemoteState:
         channels=tuple(channels),
         current=_track_from(data.get("current")),
         position=float(data.get("position", 0.0)),
+        moving=bool(data.get("moving", True)),
         can_seek=bool(data.get("can_seek", False)),
         volume=int(data.get("volume", 100)),
         queue=tracks_from(data.get("queue")),
+        problem=str(data.get("problem", ""))[:500],
+        problem_at=float(data.get("problem_at", 0.0)),
     )
 
 

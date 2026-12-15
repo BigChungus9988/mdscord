@@ -23,6 +23,7 @@ SHAPES = (
     "heart",
     "speaker",
     "play",
+    "shuffle",
 )
 
 
@@ -131,6 +132,16 @@ def _draw(p: QPainter, shape: str, color: QColor) -> None:
             p.setBrush(Qt.BrushStyle.NoBrush)
             p.drawArc(QRectF(11, 8, 8, 8), 60 * 16, -120 * 16)
             p.drawArc(QRectF(10, 5, 13, 14), 55 * 16, -110 * 16)
+        case "shuffle":
+            # Two crossing paths with arrow heads on the right, as on a music player.
+            first = QPainterPath(QPointF(3, 7))
+            first.cubicTo(QPointF(10, 7), QPointF(12, 17), QPointF(20, 17))
+            second = QPainterPath(QPointF(3, 17))
+            second.cubicTo(QPointF(10, 17), QPointF(12, 7), QPointF(20, 7))
+            p.drawPath(first)
+            p.drawPath(second)
+            p.drawPolyline([QPointF(17, 4), QPointF(20, 7), QPointF(17, 10)])
+            p.drawPolyline([QPointF(17, 14), QPointF(20, 17), QPointF(17, 20)])
         case "play":
             path = QPainterPath(QPointF(7, 4.5))
             path.lineTo(QPointF(19, 12))

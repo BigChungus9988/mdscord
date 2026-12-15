@@ -38,6 +38,36 @@ def use_dark_title_bar(window_handle: int, dark: bool = True) -> None:
         pass  # purely cosmetic
 
 
+_GWL_STYLE = -16
+_WS_MAXIMIZEBOX = 0x00010000
+# SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED
+_SWP_REDRAW_FRAME = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020
+
+
+def allow_maximize(window_handle: int, allow: bool) -> None:
+    """Turn the title bar's Maximize button on or off.
+
+    Qt takes the button away from a window that has a largest size, and it may not give it
+    back once that size is lifted, so the window says it itself.
+    """
+    try:
+        user32 = ctypes.windll.user32
+        get = getattr(user32, "GetWindowLongPtrW", user32.GetWindowLongW)
+        put = getattr(user32, "SetWindowLongPtrW", user32.SetWindowLongW)
+        get.restype = ctypes.c_ssize_t
+        get.argtypes = (wintypes.HWND, ctypes.c_int)
+        put.restype = ctypes.c_ssize_t
+        put.argtypes = (wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t)
+        handle = wintypes.HWND(window_handle)
+        style = get(handle, _GWL_STYLE)
+        wanted = style | _WS_MAXIMIZEBOX if allow else style & ~_WS_MAXIMIZEBOX
+        if wanted != style:
+            put(handle, _GWL_STYLE, wanted)
+            user32.SetWindowPos(handle, None, 0, 0, 0, 0, _SWP_REDRAW_FRAME)
+    except AttributeError, OSError:
+        pass  # not Windows: the window manager decides
+
+
 def start_detached(program: Path) -> None:
     """Start a program that outlives this one (MusicBot.exe after "Update and restart")."""
     flags = 0

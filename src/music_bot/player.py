@@ -135,6 +135,9 @@ class GuildPlayer:
         self._paused_at: float | None = None
         self._paused_total = 0.0
         self._np_message: discord.Message | None = None
+        # The last track that was skipped or cut short, and why: (time.time(), text). The
+        # window shows it, since with chat posts off nobody else would hear of it.
+        self.last_problem: tuple[float, str] | None = None
         self._np_view: ui.PlayerControls | None = None
         self._alone_task: asyncio.Task[None] | None = None
         self._prefetch_task: asyncio.Task[None] | None = None
@@ -242,11 +245,27 @@ class GuildPlayer:
 
     @property
     def position(self) -> float:
-        """Seconds into the current track."""
-        if self.current is None or self._play_started is None:
+        """Seconds into the current track. While it loads, or restarts after a seek, it is
+        where the sound will start (not the old place running on)."""
+        if self.current is None:
             return 0.0
+        if self._seek_target is not None:
+            return self._seek_target
+        if self._play_started is None:
+            return self._position_base
         now = self._paused_at if self._paused_at is not None else time.monotonic()
         return max(0.0, self._position_base + now - self._play_started - self._paused_total)
+
+    @property
+    def position_moving(self) -> bool:
+        """The position goes on with the clock: the sound plays (not loading, restarting after
+        a seek or paused)."""
+        return (
+            self.current is not None
+            and self._seek_target is None
+            and self._play_started is not None
+            and self._paused_at is None
+        )
 
     def can_seek(self) -> bool:
         track = self.current
@@ -373,6 +392,7 @@ class GuildPlayer:
         self._interrupt.clear()
         self._seek_target = None
         self._play_started = None
+        self._position_base = 0.0
         failed = False
         offset = 0.0
         try:
@@ -388,6 +408,9 @@ class GuildPlayer:
                     stream = await self._unless_interrupted(self._resolver.resolve_stream(track))
                     await self._wait_until_available(stream)
                 except TrackError as e:
+                    self._note_problem(
+                        t("Skipped “{title}”: {reason}", title=track.title, reason=e)
+                    )
                     await self._announce(
                         t("⚠️ Skipping **{value}**: {e}", value=ui.md(track.title), e=e)
                     )
@@ -400,6 +423,7 @@ class GuildPlayer:
                 if self._seek_target is not None:
                     # Moved while the track was loading: start right there.
                     offset, self._seek_target = self._seek_target, None
+                    self._position_base = offset
 
                 started = time.monotonic()
                 error = await self._stream(track, stream, offset)
@@ -409,6 +433,8 @@ class GuildPlayer:
                 if self._seek_target is not None and not user_stopped:
                     # Seeking restarts FFmpeg at the new point in the same track.
                     offset, self._seek_target = self._seek_target, None
+                    # Until the new sound starts, the position stays at the new point.
+                    self._play_started, self._position_base = None, offset
                     attempt = 0
                     continue
                 if error is None:
@@ -426,6 +452,9 @@ class GuildPlayer:
                         offset = 0.0  # a fresh URL: start the track over
                     continue
                 failed = True
+                self._note_problem(
+                    t("Could not finish “{title}”: playback error.", title=track.title)
+                )
                 await self._announce(
                     t("⚠️ Could not finish **{value}**: playback error.", value=ui.md(track.title))
                 )
@@ -567,6 +596,9 @@ class GuildPlayer:
     async def announce(self, text: str) -> None:
         """Post a line in the player's text channel, if it has one."""
         await self._announce(text)
+
+    def _note_problem(self, text: str) -> None:
+        self.last_problem = (time.time(), text)
 
     async def _announce(self, text: str) -> None:
         if not self._settings.chat_messages:

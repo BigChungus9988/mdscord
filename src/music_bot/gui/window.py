@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import client_exe, desktop, dpapi, i18n, version, youtube_cookies
+from .. import client_exe, desktop, i18n, version, youtube_cookies
 from ..config import ConfigError, Settings, load_settings
 from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
 from ..doctor import CheckResult, iter_results, summarize
@@ -49,6 +49,7 @@ from ..token_setup import (
     token_problem,
 )
 from . import theme
+from .cookies import cookies_failed_text, saved_cookies_state
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .media import MediaControls
@@ -117,6 +118,7 @@ class MainWindow(QMainWindow):
             i18n.set_language(loaded.language)
             theme.apply(ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
+            theme.set_animation(loaded.animation)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "main", lambda: getattr(self, "bot_page", None))
         self._fit.apply(resize=True)
@@ -276,6 +278,7 @@ class MainWindow(QMainWindow):
         self.settings_page.look.changed.connect(self.set_look)
         self.settings_page.look.skin_changed.connect(self.set_skin)
         self.settings_page.look.layout_changed.connect(self.set_layout)
+        self.settings_page.look.animation_changed.connect(self.set_animation)
         self.bot_page.check_requested.connect(self._run_checks)
         self.transfer_page.pack_requested.connect(self._pack)
         self.transfer_page.reveal_archive_requested.connect(self._reveal_archive)
@@ -352,6 +355,16 @@ class MainWindow(QMainWindow):
         )
         self._redraw_look()
         self._fit.apply(resize=True)
+
+    def set_animation(self, on: bool) -> None:
+        """Let the skin's picture move or keep it still, and remember it in .env."""
+        theme.set_animation(on)
+        update_env_file(
+            self.root_dir / ".env",
+            {"ANIMATION": None if on else "false"},
+            example_path=self.root_dir / ".env.example",
+        )
+        self._redraw_look()
 
     def _system_look_changed(self) -> None:
         if theme.mode == "system":
@@ -1009,24 +1022,8 @@ class MainWindow(QMainWindow):
 
     def _saved_cookies_state(self) -> tuple[str, bool, bool]:
         """What to show about the saved cookies, whether they can be taken, whether saved."""
-        path = self._saved_cookies_path
-        on_windows = dpapi.available()
-        if not path.is_file():
-            status = t("No cookies taken.") if on_windows else t("Works only on Windows.")
-            return status, on_windows, False
-        try:
-            info = youtube_cookies.read_info(path)
-        except youtube_cookies.CookieError as error:
-            return str(error), on_windows, True
-        status = t(
-            "Taken from {browser} on {date}: {count} cookies. The bot uses them.",
-            browser=info.browser,
-            date=info.taken.astimezone().strftime("%Y-%m-%d %H:%M"),
-            count=info.count,
-        )
-        if self.settings is not None and self.settings.cookies_file is not None:
-            status += " " + t("The cookies file chosen above is not used while these are saved.")
-        return status, on_windows, True
+        chosen = self.settings.cookies_file if self.settings is not None else None
+        return saved_cookies_state(self._saved_cookies_path, chosen)
 
     def _settings_cookies_report(self, state: ResultState, text: str) -> None:
         self.settings_page.cookies_result.show_result(state, text)  # the page may be rebuilt
@@ -1058,11 +1055,7 @@ class MainWindow(QMainWindow):
         self, error: Exception, report: Callable[[ResultState, str], None]
     ) -> None:
         self._refresh_saved_cookies()
-        if isinstance(error, youtube_cookies.CookieError):
-            message = str(error)
-        else:
-            message = t("Could not take the cookies: {error}", error=error)
-        report("error", message)
+        report("error", cookies_failed_text(error))
 
     def _delete_cookies(self) -> None:
         page = self.settings_page

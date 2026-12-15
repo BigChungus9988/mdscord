@@ -578,13 +578,13 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "Внутрішня помилка запуску бота",
         "ru": "Внутренняя ошибка запуска бота",
     },
-    "YouTube asks to confirm the request is not from a bot. Restart the bot to update yt-dlp, and if that doesn't help, add cookies (see README).": {
-        "uk": "YouTube просить підтвердити, що запит не від бота. Перезапустіть бота, щоб оновити yt-dlp, а якщо не допоможе, підключіть cookies (див. README).",
-        "ru": "YouTube просит подтвердить, что запрос не от бота. Перезапустите бота, чтобы обновить yt-dlp, а если не поможет, подключите cookies (см. README).",
+    "YouTube asks to confirm the request is not from a bot. Restart the bot to update yt-dlp, and if that doesn't help, take the YouTube cookies from Firefox (“YouTube cookies” in the program).": {
+        "uk": "YouTube просить підтвердити, що запит не від бота. Перезапустіть бота, щоб оновити yt-dlp, а якщо не допоможе, візьміть cookies YouTube з Firefox («Cookies YouTube» у програмі).",
+        "ru": "YouTube просит подтвердить, что запрос не от бота. Перезапустите бота, чтобы обновить yt-dlp, а если не поможет, возьмите cookies YouTube из Firefox («Cookies YouTube» в программе).",
     },
-    "18+ video: it can't be played without signing in to YouTube.": {
-        "uk": "Відео 18+: без входу в акаунт YouTube його не відтворити.",
-        "ru": "Видео 18+: без входа в аккаунт YouTube его не воспроизвести.",
+    "18+ video: YouTube plays it only for a signed-in account. Take the YouTube cookies from Firefox (“YouTube cookies” in the program), then add it again.": {
+        "uk": "Відео 18+: YouTube відтворює його лише для акаунта, у який виконано вхід. Візьміть cookies YouTube з Firefox («Cookies YouTube» у програмі) і додайте трек ще раз.",
+        "ru": "Видео 18+: YouTube воспроизводит его только для аккаунта, в который выполнен вход. Возьмите cookies YouTube из Firefox («Cookies YouTube» в программе) и добавьте трек ещё раз.",
     },
     "This is a private video.": {
         "uk": "Це приватне відео.",
@@ -2109,6 +2109,44 @@ MESSAGES: dict[str, dict[str, str]] = {
     "Only the first {count} of {total} tracks can be saved: the bot reports the start of a long queue. Save them?": {
         "uk": "Можна зберегти лише перші {count} з {total} треків: бот передає тільки початок довгої черги. Зберегти їх?",
         "ru": "Можно сохранить только первые {count} из {total} треков: бот передаёт только начало длинной очереди. Сохранить их?",
+    },
+    "A playlist holds up to {limit} tracks. Save the first {limit} of {total}?": {
+        "uk": "У плейлисті може бути до {limit} треків. Зберегти перші {limit} з {total}?",
+        "ru": "В плейлисте может быть до {limit} треков. Сохранить первые {limit} из {total}?",
+    },
+    "Getting the whole queue…": {
+        "uk": "Отримую всю чергу…",
+        "ru": "Получаю всю очередь…",
+    },
+    "Skipped “{title}”: {reason}": {
+        "uk": "Пропущено «{title}»: {reason}",
+        "ru": "Пропущен «{title}»: {reason}",
+    },
+    "Could not finish “{title}”: playback error.": {
+        "uk": "Не вдалося дограти «{title}»: помилка відтворення.",
+        "ru": "Не получилось доиграть «{title}»: ошибка воспроизведения.",
+    },
+    "Done": {"uk": "Готово", "ru": "Готово"},
+    "If YouTube skips a track and asks to sign in:": {
+        "uk": "Якщо YouTube пропускає трек і просить увійти в акаунт:",
+        "ru": "Если YouTube пропускает трек и просит войти в аккаунт:",
+    },
+    "Animate the background": {"uk": "Анімований фон", "ru": "Анимированный фон"},
+    "Turn it off if the computer is slow: the picture then stays still.": {
+        "uk": "Вимкніть, якщо комп'ютер повільний: тоді малюнок стоїть на місці.",
+        "ru": "Выключите, если компьютер медленный: тогда картинка стоит на месте.",
+    },
+    "Queue shuffled.": {
+        "uk": "Чергу перемішано.",
+        "ru": "Очередь перемешана.",
+    },
+    "Shuffle": {
+        "uk": "Перемішати",
+        "ru": "Перемешать",
+    },
+    "Play now in a random order": {
+        "uk": "Увімкнути зараз у випадковому порядку",
+        "ru": "Включить сейчас в случайном порядке",
     },
     "Saved “{name}”, tracks: {count}.": {
         "uk": "Збережено «{name}», треків: {count}.",

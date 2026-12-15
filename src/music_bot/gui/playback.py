@@ -6,6 +6,7 @@ while this computer hosts the bot. Elsewhere it stays visible but disabled, with
 
 import html
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +54,8 @@ from .widgets import UNLIMITED, Card, Picker, ResultLabel, button, label, restyl
 POLL_MS = 500
 # Finding a playlist can take a while.
 REPLY_TIMEOUT_SECONDS = 90.0
+# The whole queue comes at once; a bot from before 0.2.10 never answers this request.
+QUEUE_REPLY_TIMEOUT_SECONDS = 10.0
 OTHER_HOST_HINT = (
     "This works on the computer that plays the music. From here, use /play in Discord."
 )
@@ -63,12 +66,12 @@ PLAYER_COVER_SIZE = 220
 DECK_COVER_SIZE = 184
 QUEUE_COVER_SIZE = 40
 PLAYER_TRACK_WIDTH = 640
+# The same beside the cover in a wide window: up to about a 1920-pixel-wide window.
+PLAYER_WIDE_TRACK_WIDTH = 900
 # The wide player look needs at least this much width; narrower, it is one column.
 PLAYER_WIDE_MIN = 760
 # The deck (an amber display and VU meters beside the cover) needs more.
 DECK_WIDE_MIN = 900
-# Queue covers are asked for this many rows at most.
-QUEUE_COVERS = 20
 # The queue list grows with the queue up to this many rows, then scrolls.
 QUEUE_VISIBLE_ROWS = 8
 # In the player look's two columns the queue fills its column; it shows at least this many rows.
@@ -81,9 +84,16 @@ WIDE_COVER_LIMITS = (PLAYER_COVER_SIZE, 300)
 # or for this long at most (another change, such as /volume in Discord, wins after that).
 VOLUME_SEND_MS = 120
 VOLUME_HOLD_SECONDS = 3.0
+# After the bot took a seek, the slider stays at the new point until a report shows the track
+# there (within SEEK_NEAR_SECONDS), or for SEEK_HOLD_SECONDS at most: a report written before
+# the seek would otherwise pull the slider back for a moment.
+SEEK_NEAR_SECONDS = 2.0
+SEEK_HOLD_SECONDS = 4.0
+# A track the bot skipped (it could not be played) is shown with the reason, if this recent.
+PROBLEM_SHOW_SECONDS = 600.0
 
 _PLAY_ACTIONS = ("play_now", "enqueue", "search")
-_CONTROL_ACTIONS = ("toggle_pause", "next", "previous")
+_CONTROL_ACTIONS = ("toggle_pause", "next", "previous", "shuffle")
 
 
 def added_by(track: TrackInfo) -> str:
@@ -423,6 +433,8 @@ class _Pending:
     action: Action
     sent: float
     from_field: bool = False  # a play request with the text of the field
+    # For "queue": called with every track, or None when the bot could not send them.
+    done: Callable[[list[TrackInfo] | None], None] | None = None
 
 
 class PlaybackPanel(Card):
@@ -455,6 +467,9 @@ class PlaybackPanel(Card):
         self._pending: dict[str, _Pending] = {}
         self._cover_url = ""
         self._seek_target: float | None = None
+        self._seek_track = ""  # the track the seek was for
+        self._seek_answered_at: float | None = None  # when the bot took it (monotonic)
+        self._problem_seen = 0.0  # the bot's problem_at of the last skipped track shown
         # The volume the user picked, shown until the bot reports it (see VOLUME_HOLD_SECONDS).
         self._volume_target: int | None = None
         self._volume_target_at = 0.0
@@ -780,12 +795,20 @@ class PlaybackPanel(Card):
             while box.count():
                 box.takeAt(0)
         center = Qt.AlignmentFlag.AlignHCenter
+        while self.hero.count() > 2:  # the stretch after the track (wide only)
+            self.hero.takeAt(2)
         if wide:
             self.hero.setDirection(QBoxLayout.Direction.LeftToRight)
             self.hero.setSpacing(32)
             self.hero.setAlignment(self.cover, Qt.AlignmentFlag.AlignTop)
             self.hero.setAlignment(self.info, Qt.AlignmentFlag.AlignVCenter)
-            self.info.setMaximumWidth(16777215)
+            # A maximized window on a large screen: the bar and the volume stop at a
+            # comfortable length instead of running on under the skin's picture.
+            self.info.setMaximumWidth(PLAYER_WIDE_TRACK_WIDTH)
+            # The track takes the width up to its maximum, then the rest is left empty (the
+            # cover and the track stay on the left).
+            self.hero.setStretch(1, 100)
+            self.hero.addStretch(1)
             self.info_box.addWidget(self.eyebrow)
             self.info_box.addWidget(self.idle_title)
             self.info_box.addWidget(self.now_line)
@@ -944,6 +967,14 @@ class PlaybackPanel(Card):
         self.queue_count = label(role="muted", wrap=False)
         header.addWidget(self.queue_count)
         header.addStretch(1)
+        # Shuffle what waits (as /shuffle in Discord).
+        self.shuffle_button = button("", kind="link")
+        self.shuffle_button.setIcon(icons.icon("shuffle", theme.color("saveIcon", theme.MUTED), 16))
+        self.shuffle_button.setToolTip(t("Shuffle the queue"))
+        self.shuffle_button.setAccessibleName(t("Shuffle the queue"))
+        self.shuffle_button.clicked.connect(self.shuffle_queue)
+        self.shuffle_button.setVisible(False)
+        header.addWidget(self.shuffle_button)
         # Keep the queue as a playlist (the library saves it; see LibraryCard.save_queue_now).
         self.save_link = button(
             self._caption(t("Save as playlist")) if self.player else "", kind="link"
@@ -970,6 +1001,7 @@ class PlaybackPanel(Card):
             )
         into.addWidget(self.queue_empty)
         self.queue_list = QueueList()
+        self.queue_list.verticalScrollBar().valueChanged.connect(self._prefer_shown_covers)
         self.queue_list.moved.connect(self._queue_moved)
         into.addWidget(self.queue_list, stretch=1 if self.player else 0)
         self.queue_more = label(role="muted")
@@ -992,7 +1024,10 @@ class PlaybackPanel(Card):
         self._elsewhere = elsewhere and not hosting_here
         if not hosting_here:
             self._state = None
+            waiting = [pending.done for pending in self._pending.values() if pending.done]
             self._pending.clear()
+            for done in waiting:  # a save that waited for the whole queue keeps its start
+                done(None)
             self._seek_target = None
             self._set_results(())
         self._show()
@@ -1035,6 +1070,22 @@ class PlaybackPanel(Card):
             return 0
         return (1 if state.current is not None else 0) + state.queued
 
+    def fetch_queue(self, done: Callable[[list[TrackInfo] | None], None]) -> bool:
+        """Ask the bot for the current track and the whole queue (the state has only its first
+        QUEUE_LIMIT tracks); `done` gets them, or None if the bot could not send them."""
+        if not self._hosting_here or self._state is None or self._busy(("queue",)):
+            return False
+        try:
+            request_id = self.mailbox.send(RemoteRequest("queue"))
+        except OSError:
+            return False
+        self._pending[request_id] = _Pending("queue", time.monotonic(), done=done)
+        return True
+
+    def shuffle_queue(self) -> bool:
+        """Ask the bot to put the tracks waiting in a random order."""
+        return self._send("shuffle")
+
     def play_tracks(self, tracks: list[TrackInfo], *, now: bool) -> bool:
         """Send known tracks (history, a saved playlist): play them now or add them to the queue."""
         if not tracks:
@@ -1074,11 +1125,20 @@ class PlaybackPanel(Card):
         state = self.mailbox.read_state()
         changed = state != self._state
         self._state = state
+        self._settle_seek()
+        self._show_problem()
         for request_id, pending in list(self._pending.items()):
             reply = self.mailbox.take_reply(request_id)
             if reply is not None:
                 del self._pending[request_id]
                 self._answered(pending, reply)
+                changed = True
+            elif pending.action == "queue" and (
+                time.monotonic() - pending.sent > QUEUE_REPLY_TIMEOUT_SECONDS
+            ):
+                del self._pending[request_id]
+                if pending.done is not None:
+                    pending.done(None)
                 changed = True
             elif time.monotonic() - pending.sent > REPLY_TIMEOUT_SECONDS:
                 del self._pending[request_id]
@@ -1090,8 +1150,16 @@ class PlaybackPanel(Card):
             self._show_progress()
 
     def _answered(self, pending: _Pending, reply: RemoteReply) -> None:
+        if pending.action == "queue":  # the one who asked shows what came of it
+            if pending.done is not None:
+                pending.done(list(reply.results) if reply.ok and reply.results else None)
+            return
         if pending.action == "seek":
-            self._seek_target = None
+            if reply.ok and self._seek_target is not None:
+                self._seek_answered_at = time.monotonic()
+                self._settle_seek()
+            else:
+                self._seek_target = None
         if pending.action == "search" and reply.ok:
             self._set_results(reply.results)
             if not reply.results:
@@ -1188,6 +1256,9 @@ class PlaybackPanel(Card):
     def _seek_picked(self, value: int) -> None:
         if self._send("seek", value=float(value)):
             self._seek_target = float(value)
+            current = self._state.current if self._state is not None else None
+            self._seek_track = current.id if current is not None else ""
+            self._seek_answered_at = None
         self._show_progress()
 
     def _volume_moved(self, value: int) -> None:
@@ -1381,12 +1452,41 @@ class PlaybackPanel(Card):
             return 0.0
         if self._seek_target is not None:
             return self._seek_target
+        return self._reported_position()
+
+    def _reported_position(self) -> float:
+        state = self._state
+        if state is None or state.current is None:
+            return 0.0
         position = state.position
-        if not state.paused:
+        if state.moving and not state.paused:
             position += max(0.0, time.time() - state.updated)
         if state.current.duration:
             position = min(position, float(state.current.duration))
         return position
+
+    def _show_problem(self) -> None:
+        """Say which track the bot skipped and why (with chat posts off, nobody else does)."""
+        state = self._state
+        if state is None or not state.problem or state.problem_at <= self._problem_seen:
+            return
+        self._problem_seen = state.problem_at
+        if time.time() - state.problem_at < PROBLEM_SHOW_SECONDS:
+            self.result.show_result("error", state.problem)
+
+    def _settle_seek(self) -> None:
+        """Let the reports move the slider again once they show the seek (see SEEK_HOLD)."""
+        if self._seek_target is None or self._seek_answered_at is None:
+            return
+        state = self._state
+        current = state.current if state is not None else None
+        if (
+            current is None
+            or current.id != self._seek_track
+            or abs(self._reported_position() - self._seek_target) < SEEK_NEAR_SECONDS
+            or time.monotonic() - self._seek_answered_at > SEEK_HOLD_SECONDS
+        ):
+            self._seek_target = self._seek_answered_at = None
 
     def _show_progress(self) -> None:
         state = self._state
@@ -1411,7 +1511,7 @@ class PlaybackPanel(Card):
         self.cover.setPixmap(QPixmap())
         self.cover.setText("♪")
         if url:
-            self.covers.get(url)
+            self.covers.get(url, first=True)
 
     def _cover_loaded(self, url: str, data: bytes) -> None:
         if data and url in self._queue_covers:
@@ -1444,6 +1544,7 @@ class PlaybackPanel(Card):
             self.save_link.setVisible(bool(self._queue) and state is not None)
         else:
             self.queue_count.setText(str(queued) if queued else "")
+        self.shuffle_button.setVisible(state is not None and queued >= 2)
         hidden = queued - len(self._queue)
         self.queue_more.setText(t("And {count} more.", count=hidden) if hidden > 0 else "")
         self.queue_more.setVisible(hidden > 0)
@@ -1466,7 +1567,7 @@ class PlaybackPanel(Card):
         self._queue_covers = {}
         for number, track in enumerate(self._queue, start=1):
             row = QueueRow(number, track, cover=self.player)
-            if row.cover is not None and number <= QUEUE_COVERS and is_web_address(track.thumbnail):
+            if row.cover is not None and is_web_address(track.thumbnail):
                 self._queue_covers.setdefault(track.thumbnail, []).append(row.cover)
             row.remove.clicked.connect(lambda _=False, track=track: self._remove_from_queue(track))
             item = QListWidgetItem()
@@ -1489,6 +1590,20 @@ class PlaybackPanel(Card):
                 self._show_queue_cover(url, data)
             else:
                 self.covers.get(url)
+        self._prefer_shown_covers()
+
+    def _prefer_shown_covers(self) -> None:
+        """The covers of the queue rows on the screen go first (after a scroll, too)."""
+        shown: list[str] = []
+        area = self.queue_list.viewport().rect()
+        for index in range(self.queue_list.count()):
+            item = self.queue_list.item(index)
+            row = self.queue_list.itemWidget(item)
+            if not isinstance(row, QueueRow) or not row.track.thumbnail:
+                continue
+            if self.queue_list.visualItemRect(item).intersects(area):
+                shown.append(row.track.thumbnail)
+        self.covers.prefer(shown)
 
     def _fit_queue(self) -> None:
         """The queue list's height: as tall as its rows (up to QUEUE_VISIBLE_ROWS, then they

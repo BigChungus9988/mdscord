@@ -20,6 +20,7 @@ from ..doctor import CheckResult
 from ..i18n import t
 from ..runner import Severity
 from . import icons, theme
+from .cookies import CookiesBox
 from .library import LibraryCard
 from .logs import LogCard
 from .playback import PlaybackPanel
@@ -533,56 +534,18 @@ class SettingsPage(Page):
 
     def _cookies_card(self) -> Card:
         card = Card(t("YouTube cookies"))
-        card.body.addWidget(
-            label(
-                t(
-                    "Needed only if YouTube asks the bot to sign in. Sign in to YouTube in "
-                    "Firefox, better with a spare account, then press the button."
-                ),
-                role="muted",
-            )
-        )
-        self.cookies_status = label("")
-        card.body.addWidget(self.cookies_status)
-        row = QHBoxLayout()
-        self.take_cookies = button(t("Take cookies from Firefox"), kind="primary")
-        self.take_cookies.clicked.connect(self.take_cookies_requested)
-        row.addWidget(self.take_cookies)
-        self.delete_cookies = button(t("Delete cookies"))
-        self.delete_cookies.clicked.connect(self.delete_cookies_requested)
-        row.addWidget(self.delete_cookies)
-        row.addStretch(1)
-        card.body.addLayout(row)
-        self.cookies_result = ResultLabel()
-        card.body.addWidget(self.cookies_result)
-        card.body.addWidget(
-            label(
-                t(
-                    "Only YouTube's cookies are taken. They are encrypted with Windows (DPAPI) "
-                    "and kept only in the program folder on this computer, and the bot sends "
-                    "them only to YouTube. The file cannot be decrypted on another computer or "
-                    "under another Windows account. Programs running under your own Windows "
-                    "account can decrypt it: that is how the bot reads it."
-                ),
-                role="muted",
-            )
-        )
-        card.body.addWidget(
-            label(
-                t(
-                    "Only Firefox works: Chrome and Edge don't let other programs read their "
-                    "cookies on Windows."
-                ),
-                role="muted",
-            )
-        )
+        box = CookiesBox()
+        box.take_requested.connect(self.take_cookies_requested)
+        box.delete_requested.connect(self.delete_cookies_requested)
+        card.body.addWidget(box)
+        self.cookies_box = box
+        self.cookies_status, self.cookies_result = box.status, box.result
+        self.take_cookies, self.delete_cookies = box.take, box.delete
         return card
 
     def show_saved_cookies(self, status: str, *, can_take: bool, saved: bool) -> None:
         """What is saved now, and which of the two buttons can be pressed."""
-        self.cookies_status.setText(status)
-        self.take_cookies.setEnabled(can_take)
-        self.delete_cookies.setEnabled(saved)
+        self.cookies_box.show_saved(status, can_take=can_take, saved=saved)
 
     def _paste_token(self) -> None:
         self.token_field.clear()

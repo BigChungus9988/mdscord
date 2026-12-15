@@ -18,8 +18,11 @@ class Skin:
     style: str = ""  # more style rules after the usual ones; may use the @color names
     side_art: str | None = None  # a picture in assets/skins for the sidebar of the main window
     head_art: str | None = None  # a small picture beside the name in the friends' window
-    # Behind the track in the player look, at the panel's right edge (with the "sunset" decor).
+    # Behind the track in the player look, at the panel's right edge (with the "sunset" decor):
+    # the sky and the sun, and the mountains and the floor in front of them. The window draws
+    # the stars, the sun's stripes and the floor's lines between the two (see decor.Sunset).
     hero_art: str | None = None
+    hero_front_art: str | None = None
     # Under the program's name in the sidebar; "" means the usual "bot for Discord".
     tagline: str = ""
     # Before the status in the bar, while the bot runs and while it doesn't ("ON AIR").
@@ -43,7 +46,7 @@ DECOR = {
     "remaining": "the time left instead of the length",
     "no_chip": "the voice channel in the line under the title, not in a chip above it",
     "keys": "square transport keys instead of a round play button",
-    "sunset": "a sunset behind the track (the skin's hero_art)",
+    "sunset": "a sunset behind the track (the skin's hero_art and hero_front_art)",
     "zero": "queue numbers in two digits (01, 02, ...)",
     "mark": "a ▶ before Now playing",
 }
@@ -494,7 +497,8 @@ QComboBox#channelPick::down-arrow { image: none; width: 0px; }
 """,
     side_art="synthwave-side.png",
     head_art="synthwave-head.png",
-    hero_art="synthwave-hero.png",
+    hero_art="synthwave-hero-back.png",
+    hero_front_art="synthwave-hero-front.png",
     tagline="RETRO WAVE EDITION",
     status_tags=("ONLINE", "OFFLINE"),
     decor=frozenset({"upper", "bars", "no_chip", "sunset", "zero", "mark"}),

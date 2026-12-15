@@ -33,20 +33,30 @@ def neon_rect(c, x, y, w, h, r, color, width=1.6, glow=0.55):
     c.rect(x, y, w, h, r, outline=color, width=width)
 
 
-def sunset(c, x, y, w, h, sun_r=None, horizon=0.62, sun_x=0.5):
-    c.gradient(x, y, w, h, 0, [(0, "#14052e"), (0.55, "#3b0b5c"), (0.62, "#7a1a6e"), (0.63, "#0d0221"), (1, "#0d0221")], angle=90)
+def sunset(c, x, y, w, h, sun_r=None, horizon=0.62, sun_x=0.5, part="all"):
+    """The whole sunset ("all"), or one of the two layers that the program draws its moving
+    parts between: "back" (the sky and the sun, without stars or stripes) and "front" (the
+    mountains and the floor, without the grid's lines across)."""
+    back, front, whole = part in ("all", "back"), part in ("all", "front"), part == "all"
     hy = y + h * horizon
-    stars(c, x, y, w, h * horizon * 0.8, int(w * h / 900), int(x + y))
     r = sun_r or h * 0.42
     cx = x + w * sun_x
     gx = x + w * 0.5
-    c.glow(cx, hy - r * 0.35, r * 1.8, "#ff2a6d", 0.45)
-    c.ellipse(cx - r, hy - r * 1.25, 2 * r, 2 * r, fill=None)
-    c.gradient(cx - r, hy - r * 1.25, 2 * r, 2 * r, r, SUN, angle=90)
-    # stripes cut through the lower half of the sun
-    for i in range(7):
-        sy = hy - r * 0.62 + i * (r * 0.62 / 7) * 1.0
-        c.rect(cx - r - 2, sy, 2 * r + 4, 1.5 + i * 1.3, 0, fill="#3b0b5c" if i < 3 else "#7a1a6e")
+    if back:
+        c.gradient(x, y, w, h, 0, [(0, "#14052e"), (0.55, "#3b0b5c"), (0.62, "#7a1a6e"), (0.63, "#0d0221"), (1, "#0d0221")], angle=90)
+    if whole:
+        stars(c, x, y, w, h * horizon * 0.8, int(w * h / 900), int(x + y))
+    if back:
+        c.glow(cx, hy - r * 0.35, r * 1.8, "#ff2a6d", 0.45)
+        c.ellipse(cx - r, hy - r * 1.25, 2 * r, 2 * r, fill=None)
+        c.gradient(cx - r, hy - r * 1.25, 2 * r, 2 * r, r, SUN, angle=90)
+    if whole:
+        # stripes cut through the lower half of the sun
+        for i in range(7):
+            sy = hy - r * 0.62 + i * (r * 0.62 / 7) * 1.0
+            c.rect(cx - r - 2, sy, 2 * r + 4, 1.5 + i * 1.3, 0, fill="#3b0b5c" if i < 3 else "#7a1a6e")
+    if not front:
+        return
     # mountains
     for k, (col, amp, seed) in enumerate((("#1d0b3f", 0.22, 3), ("#120628", 0.14, 8))):
         rnd = random.Random(seed)
@@ -62,10 +72,11 @@ def sunset(c, x, y, w, h, sun_r=None, horizon=0.62, sun_x=0.5):
     # perspective grid
     c.rect(x, hy, w, y + h - hy, 0, fill="#0d0221")
     gh = y + h - hy
-    for i in range(1, 9):
-        t = (i / 8) ** 2.1
-        gy = hy + gh * t
-        c.line([(x, gy), (x + w, gy)], PINK + ("cc" if i > 3 else "77"), 1.1, round_caps=False)
+    if whole:
+        for i in range(1, 9):
+            t = (i / 8) ** 2.1
+            gy = hy + gh * t
+            c.line([(x, gy), (x + w, gy)], PINK + ("cc" if i > 3 else "77"), 1.1, round_caps=False)
     for i in range(-9, 10):
         bx = gx + i * w / 18 * 1.0
         c.line([(gx + i * w / 40, hy), (bx, y + h)], PINK + "aa", 1.0, round_caps=False)

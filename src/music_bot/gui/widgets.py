@@ -16,6 +16,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QCheckBox,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -152,7 +153,7 @@ def fit_window(
     the cards in that scroll area (a long word in a language, or a large font). Sizes never
     go past the screen's free area.
     """
-    (least_w, least_h), (usual_w, usual_h), (most_w, most_h) = theme.window_sizes(kind)
+    (least_w, least_h), (usual_w, usual_h), most = theme.window_sizes(kind)
     if fits is not None:
         least_w = max(least_w, needed_width(window, fits))
         usual_w = max(usual_w, least_w)
@@ -163,7 +164,12 @@ def fit_window(
         usual_w = max(least_w, min(usual_w, room.width() - 40))
         usual_h = max(least_h, min(usual_h, room.height() - 60))
     window.setMinimumSize(QSize(least_w, least_h))
-    window.setMaximumSize(QSize(max(least_w, most_w), max(least_h, most_h)))
+    if most is None:
+        window.setMaximumSize(QSize(UNLIMITED, UNLIMITED))
+    else:
+        window.setMaximumSize(QSize(max(least_w, most[0]), max(least_h, most[1])))
+    if window.testAttribute(Qt.WidgetAttribute.WA_WState_Created):
+        desktop.allow_maximize(int(window.winId()), most is None)
     if not resize:
         return
     if window.isMaximized() or window.isFullScreen():
@@ -297,6 +303,7 @@ class LookPicker(QWidget):
     changed = Signal(str, str)
     skin_changed = Signal(str)
     layout_changed = Signal(str)
+    animation_changed = Signal(bool)
 
     def __init__(self) -> None:
         super().__init__()
@@ -345,6 +352,15 @@ class LookPicker(QWidget):
         column.addLayout(grid)
 
         skin = theme.current_skin()
+        # Only a skin whose picture moves has the switch (Synthwave's sunset).
+        self.animation = QCheckBox(i18n.t("Animate the background"))
+        self.animation.setToolTip(
+            i18n.t("Turn it off if the computer is slow: the picture then stays still.")
+        )
+        self.animation.setChecked(theme.animation)
+        self.animation.toggled.connect(self.animation_changed)
+        column.addWidget(self.animation)
+        self.animation.setVisible(skin is not None and "sunset" in skin.decor)
         self.colors_note = label(
             i18n.t("Dark or light and the accent color go with the standard skin."), role="muted"
         )

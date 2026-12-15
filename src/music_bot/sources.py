@@ -22,16 +22,28 @@ EXTRACT_TIMEOUT = 60  # seconds
 _URL_RE = re.compile(r"^https?://\S+$", re.IGNORECASE)
 _PLAYLIST_TYPES = frozenset({"playlist", "multi_video"})
 
+_AGE_HINT = (
+    "18+ video: YouTube plays it only for a signed-in account. Take the YouTube cookies from "
+    "Firefox (“YouTube cookies” in the program), then add it again."
+)
 # Substrings of yt-dlp error messages and what to tell the user. More specific ones go first.
 _ERROR_HINTS: tuple[tuple[str, str], ...] = (
     (
         "not a bot",
         (
             "YouTube asks to confirm the request is not from a bot. Restart the bot "
-            "to update yt-dlp, and if that doesn't help, add cookies (see README)."
+            "to update yt-dlp, and if that doesn't help, take the YouTube cookies from "
+            "Firefox (“YouTube cookies” in the program)."
         ),
     ),
-    ("confirm your age", "18+ video: it can't be played without signing in to YouTube."),
+    (
+        "confirm your age",
+        _AGE_HINT,
+    ),
+    (
+        "inappropriate for some users",
+        _AGE_HINT,
+    ),
     ("private video", "This is a private video."),
     ("video is private", "This is a private video."),
     ("members-only", "This video is for channel members only."),
