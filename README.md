@@ -95,10 +95,23 @@ shows the volume as rising bars. In both, the menu and the card titles are in ca
 
 - **Player** (the default) is laid out like a music app: the cover on the left, the track, the
   progress bar and the buttons beside it, then the queue and "Add music" in two columns, with the
-  recent tracks and playlists under "Add music". When the window is narrower than about 760
-  pixels it folds into one column by itself.
+  recent tracks and playlists under "Add music". The queue and the library reach down to the
+  bottom of the window, and the cover grows with a wide window.
 - **Compact** keeps everything in one column: a big cover with the track and buttons under it.
 - **Classic** puts everything in one small card.
+
+Picking a view also gives the window that view's size, and each view has its own smallest and
+largest size, so stretching the window can't squeeze the cards or leave a wide empty area:
+
+| View | Music Bot (client) window | Main window |
+| --- | --- | --- |
+| Player | 1200 × 860; from 1000 × 680 up to 2560 × 1600 | 1440 × 900; from 1240 × 720 up to 2560 × 1600 |
+| Compact | 580 × 900; from 500 × 700 up to 760 × 1320 | 1040 × 880; from 900 × 640 up to 1240 × 1320 |
+| Classic | 560 × 860; from 480 × 600 up to 760 × 1320 | 1040 × 860; from 880 × 600 up to 1240 × 1320 |
+
+On a smaller screen the window keeps within it, and when a language or skin needs a wider card
+the smallest width grows to fit it. The voice channel list (and the lists on the Log page) don't
+change when the mouse wheel turns over them: the wheel scrolls the page.
 
 It is saved as `LAYOUT` in `.env`. In both player views the bot's state on the Bot page is one
 line across the top, with "Check" and "Start bot" beside it. While the volume slider is dragged,

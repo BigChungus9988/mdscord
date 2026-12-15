@@ -8,13 +8,18 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QObject, QStandardPaths, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QDesktopServices, QGuiApplication, QIcon
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QDesktopServices,
+    QGuiApplication,
+    QIcon,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
     QFileDialog,
     QHBoxLayout,
-    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -44,7 +49,6 @@ from ..token_setup import (
     token_problem,
 )
 from . import theme
-from .decor import Plate
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .media import MediaControls
@@ -59,7 +63,7 @@ from .pages import (
 )
 from .setup import SetupDialog
 from .side import HostCard, NavButton, Sidebar, section_label
-from .widgets import LanguageSwitch, ResultState, art_label, button
+from .widgets import LanguageSwitch, ResultState, WindowFit, art_label, brand_plate, button
 
 ASSETS = theme.ASSETS
 
@@ -108,16 +112,14 @@ class MainWindow(QMainWindow):
         self.runner = BotRunner(root_dir, self._bridge.runner_event.emit)
 
         self.setWindowTitle(desktop.APP_NAME)
-        self.setMinimumSize(880, 600)
-        # Tall enough to show the settings page without scrolling, if the screen allows.
-        screen = QGuiApplication.primaryScreen().availableGeometry()
-        # Wide enough for the player look's two columns (see PLAYER_WIDE_MIN).
-        self.resize(min(1200, screen.width() - 40), min(860, screen.height() - 60))
         with contextlib.suppress(ConfigError):
             loaded = load_settings()
             i18n.set_language(loaded.language)
             theme.apply(ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
+        # Each layout has its own usual, smallest and largest window size.
+        self._fit = WindowFit(self, "main", lambda: getattr(self, "bot_page", None))
+        self._fit.apply(resize=True)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
         self.media = MediaControls(lambda: self.bot_page.playback, lambda: int(self.winId()))
@@ -349,6 +351,7 @@ class MainWindow(QMainWindow):
             example_path=self.root_dir / ".env.example",
         )
         self._redraw_look()
+        self._fit.apply(resize=True)
 
     def _system_look_changed(self) -> None:
         if theme.mode == "system":
@@ -365,6 +368,8 @@ class MainWindow(QMainWindow):
         history = self.bot_page.history
         self._build()
         self.bot_page.replay(history)
+        # Another language or skin may need a wider window (see fit_window).
+        self._fit.apply(resize=False)
         if self._tray is not None:
             self._tray_show.setText(t("Open Music Bot"))
             self._tray_leave.setText(t("Quit the program"))
@@ -386,36 +391,8 @@ class MainWindow(QMainWindow):
 
     def _build_brand(self) -> QWidget:
         """The program's icon and name, and a line under the name (on a plate in some skins)."""
-        brand = Plate()  # screws in its corners on the Hi-Fi deck
-        brand.setObjectName("brandPlate" if theme.decor("plate") else "brand")
-        row = QHBoxLayout(brand)
-        row.setContentsMargins(*((16, 10, 12, 10) if theme.decor("plate") else (0, 0, 0, 0)))
-        row.setSpacing(10)
-        if not theme.decor("plate"):
-            logo = QLabel()
-            icon = (
-                self.windowIcon() if not self.windowIcon().isNull() else QApplication.windowIcon()
-            )
-            if not icon.isNull():
-                logo.setPixmap(icon.pixmap(34, 34))
-            row.addWidget(logo)
-        names = QVBoxLayout()
-        names.setSpacing(0)
-        name = QLabel(desktop.APP_NAME.upper() if theme.decor("upper") else desktop.APP_NAME)
-        name.setObjectName("appName")
-        names.addWidget(name)
-        if theme.player_layout():
-            skin = theme.current_skin()
-            tagline = QLabel(
-                skin.tagline if skin is not None and skin.tagline else t("bot for Discord")
-            )
-            tagline.setObjectName("tagline")
-            names.addWidget(tagline)
-        row.addLayout(names, stretch=1)
-        head = art_label("head", 30, 30)
-        if head is not None:
-            row.addWidget(head)
-        return brand
+        icon = self.windowIcon() if not self.windowIcon().isNull() else QApplication.windowIcon()
+        return brand_plate(icon)
 
     def _show_library(self, tab: str) -> None:
         """Open the Bot page at the library card, on its recent tracks or its playlists."""

@@ -4,6 +4,7 @@ It talks to the bot running on this computer through the files in remote.py, so 
 while this computer hosts the bot. Elsewhere it stays visible but disabled, with a hint.
 """
 
+import html
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -27,7 +28,6 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
-    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -47,7 +47,7 @@ from ..remote import Action, Mailbox, RemoteReply, RemoteRequest, RemoteState, T
 from . import decor as drawn
 from . import icons, theme
 from .covers import CoverLoader, is_web_address
-from .widgets import Card, ResultLabel, button, label, restyle
+from .widgets import UNLIMITED, Card, Picker, ResultLabel, button, label, restyle
 
 # How often the card looks at what the bot reports, and how long it waits for an answer.
 POLL_MS = 500
@@ -71,6 +71,11 @@ DECK_WIDE_MIN = 900
 QUEUE_COVERS = 20
 # The queue list grows with the queue up to this many rows, then scrolls.
 QUEUE_VISIBLE_ROWS = 8
+# In the player look's two columns the queue fills its column; it shows at least this many rows.
+QUEUE_LEAST_ROWS = 3
+# The wide player's cover grows with the window: this share of the width, within these sizes.
+WIDE_COVER_SHARE = 0.2
+WIDE_COVER_LIMITS = (PLAYER_COVER_SIZE, 300)
 # While the volume slider is dragged, the bot hears the new level this often, so that the
 # sound follows the hand. The slider keeps showing what was picked until the bot reports it,
 # or for this long at most (another change, such as /volume in Discord, wins after that).
@@ -463,6 +468,7 @@ class PlaybackPanel(Card):
         self._queue_changed_at = 0.0
         self._results: tuple[TrackInfo, ...] = ()
         self._lcd = False  # the skin shows the track on an amber display (set by _build_player)
+        self._has_track = False  # a track is shown (not the line about nothing playing)
 
         self.now_line = label(role="muted")
         self.result = ResultLabel()
@@ -593,6 +599,10 @@ class PlaybackPanel(Card):
         eyebrow.addWidget(self.channel_chip)
         eyebrow.addStretch(1)
 
+        # With nothing playing, a big line takes the title's place (the hint goes under it).
+        self.idle_title = label(t("Nothing is playing"), role="playerTitle", wrap=False)
+        self.idle_title.hide()
+
         self.track_card = QWidget()
         layout = QVBoxLayout(self.track_card)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -717,6 +727,7 @@ class PlaybackPanel(Card):
         # The cover and the track, in a panel of its own when the skin draws one (the deck).
         self.hero_frame = drawn.Plate()
         self.hero_frame.setObjectName("hero")
+        self.hero_frame.art_behind = self.cover
         self.hero = QBoxLayout(QBoxLayout.Direction.TopToBottom, self.hero_frame)
         margin = 24 if theme.decor("screws") or theme.decor("sunset") else 0
         self.hero.setContentsMargins(margin, margin, margin, margin)
@@ -731,10 +742,11 @@ class PlaybackPanel(Card):
         self._build_search(self.add_card.body)
         self.add_card.body.addWidget(self.result)
         # The queue on the left and Add music (and what the window adds) on the right.
+        # Both columns reach down to the bottom of the window: the queue takes the height on
+        # the left, and the card added beside (the library) on the right.
         self.left_column = QVBoxLayout()
         self.left_column.setSpacing(16)
-        self.left_column.addWidget(self.queue_card)
-        self.left_column.addStretch(1)
+        self.left_column.addWidget(self.queue_card, stretch=1)
         self.right_column = QVBoxLayout()
         self.right_column.setSpacing(16)
         self.right_column.addWidget(self.add_card)
@@ -743,7 +755,7 @@ class PlaybackPanel(Card):
         self.columns.setSpacing(16)
         self.columns.addLayout(self.left_column, stretch=3)
         self.columns.addLayout(self.right_column, stretch=2)
-        self.body.addLayout(self.columns)
+        self.body.addLayout(self.columns, stretch=1)
 
         self.wide_now = False
         self._arrange(wide=False)
@@ -753,8 +765,13 @@ class PlaybackPanel(Card):
         return text.upper() if self.player and theme.decor("upper") else text
 
     def add_beside(self, widget: QWidget) -> None:
-        """Put a card under Add music (in the player look; below the queue when narrow)."""
-        self.right_column.insertWidget(self.right_column.count() - 1, widget)
+        """Put a card under Add music (in the player look; below the queue when narrow).
+
+        The card takes the rest of the column's height.
+        """
+        end = self.right_column.count() - 1  # the stretch at the bottom
+        self.right_column.insertWidget(end, widget, stretch=1)
+        self.right_column.setStretch(self.right_column.count() - 1, 0)
 
     def _arrange(self, *, wide: bool) -> None:
         """Lay the player out wide (cover beside the track, two columns) or as one column."""
@@ -770,6 +787,7 @@ class PlaybackPanel(Card):
             self.hero.setAlignment(self.info, Qt.AlignmentFlag.AlignVCenter)
             self.info.setMaximumWidth(16777215)
             self.info_box.addWidget(self.eyebrow)
+            self.info_box.addWidget(self.idle_title)
             self.info_box.addWidget(self.now_line)
             self.info_box.addWidget(self.track_card)
             self.info_box.addWidget(self.controls)
@@ -787,6 +805,7 @@ class PlaybackPanel(Card):
             self.hero.setAlignment(self.info, Qt.AlignmentFlag(0))
             # In a wide window the bar stays a comfortable length under the cover.
             self.info.setMaximumWidth(PLAYER_TRACK_WIDTH)
+            self.info_box.addWidget(self.idle_title)
             self.info_box.addWidget(self.now_line)
             self.info_box.addWidget(self.track_card)
             self.info_box.addWidget(self.controls)
@@ -796,12 +815,21 @@ class PlaybackPanel(Card):
             self.controls_box.addStretch(1)
             text_align = Qt.AlignmentFlag.AlignCenter
             self.columns.setDirection(QBoxLayout.Direction.TopToBottom)
-        self.eyebrow.setVisible(wide and not self._lcd)
+        # "Now playing" only over a track; with nothing playing the big line says so.
+        self.eyebrow.setVisible(wide and not self._lcd and self._has_track)
         self.meters.setVisible(wide and theme.decor("vu"))
-        for text in (self.title, self.uploader, self.now_line, self.lcd_line):
+        for text in (self.title, self.uploader, self.now_line, self.lcd_line, self.idle_title):
             text.setAlignment(text_align)
-        self.title.setProperty("hero", "true" if wide else "")
-        restyle(self.title)
+        for title in (self.title, self.idle_title):
+            title.setProperty("hero", "true" if wide else "")
+            restyle(title)
+        if self.player:
+            # In one column the heart alone, so that the queue's header fits a narrow window.
+            save = self._caption(t("Save as playlist"))
+            self.save_link.setText(save if wide else "")
+            self.save_link.setToolTip("" if wide else save)
+        self._fit_cover()
+        self._fit_queue()
         if self._state is not None:
             self._show()
 
@@ -812,6 +840,25 @@ class PlaybackPanel(Card):
             wide = self.wide and event.size().width() >= least
             if wide != self.wide_now:
                 self._arrange(wide=wide)
+            else:
+                self._fit_cover()
+
+    def _fit_cover(self) -> None:
+        """The cover's size: it grows with a wide window, so that the top is not a thin strip."""
+        if self._lcd:
+            size = DECK_COVER_SIZE
+        elif self.wide_now:
+            least, most = WIDE_COVER_LIMITS
+            size = max(least, min(most, round(self.width() * WIDE_COVER_SHARE)))
+        else:
+            size = PLAYER_COVER_SIZE
+        if size == self._cover_size:
+            return
+        self._cover_size = size
+        self.cover.setFixedSize(size, size)
+        data = self.covers.cached(self._cover_url) if self._cover_url else None
+        if data:
+            self._cover_loaded(self._cover_url, data)
 
     def _build_search(self, into: QVBoxLayout) -> None:
         field_row = QHBoxLayout()
@@ -827,7 +874,7 @@ class PlaybackPanel(Card):
         into.addLayout(field_row)
 
         self.channel_label = label(t("Voice channel:"), wrap=False)
-        self.channel = QComboBox()
+        self.channel = Picker()
         self.play_now = button(t("Play now"), kind="primary")
         self.play_now.clicked.connect(lambda: self._send("play_now"))
         self.enqueue = button(t("Add to queue"))
@@ -907,10 +954,24 @@ class PlaybackPanel(Card):
         header.addWidget(self.save_link)
         into.addLayout(header)
         self.queue_empty = label(t("The queue is empty."), role="muted")
+        if self.player:
+            # The card fills its column: say it in the middle, with what to do about it.
+            self.queue_empty.setTextFormat(Qt.TextFormat.RichText)
+            self.queue_empty.setText(
+                '<div style="font-size: 36px;">♪</div>'
+                f'<div style="font-size: 15px;">{html.escape(t("The queue is empty."))}</div>'
+                + "<div>"
+                + html.escape(t("Add a link or a song name, and it will play after this one."))
+                + "</div>"
+            )
+            self.queue_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            self.queue_empty.setSizePolicy(
+                QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding
+            )
         into.addWidget(self.queue_empty)
         self.queue_list = QueueList()
         self.queue_list.moved.connect(self._queue_moved)
-        into.addWidget(self.queue_list)
+        into.addWidget(self.queue_list, stretch=1 if self.player else 0)
         self.queue_more = label(role="muted")
         into.addWidget(self.queue_more)
 
@@ -1284,8 +1345,11 @@ class PlaybackPanel(Card):
     def _show_track(self, current: TrackInfo | None) -> None:
         self.track_card.setVisible(current is not None)
         if self.player:
-            # The big cover stays; without a track, the line under it says why.
+            # The big cover stays; without a track, a big line and the hint under it say why.
             self.now_line.setVisible(current is None and bool(self.now_line.text()))
+            self.idle_title.setVisible(current is None)
+            self._has_track = current is not None
+            self.eyebrow.setVisible(self.wide_now and not self._lcd and self._has_track)
         if current is None:
             self._set_cover("")
             return
@@ -1418,17 +1482,29 @@ class PlaybackPanel(Card):
         empty = not self._queue
         self.queue_empty.setVisible(empty)
         self.queue_list.setVisible(not empty)
-        if not empty:
-            row_height = self.queue_list.sizeHintForRow(0)
-            rows = min(len(self._queue), QUEUE_VISIBLE_ROWS)
-            frame = 2 * self.queue_list.frameWidth() + 8  # the padding in the style sheet
-            self.queue_list.setFixedHeight(rows * row_height + frame)
+        self._fit_queue()
         for url in list(self._queue_covers):
             data = self.covers.cached(url)
             if data is not None:
                 self._show_queue_cover(url, data)
             else:
                 self.covers.get(url)
+
+    def _fit_queue(self) -> None:
+        """The queue list's height: as tall as its rows (up to QUEUE_VISIBLE_ROWS, then they
+        scroll); in the player's two columns at least QUEUE_LEAST_ROWS and as tall as the
+        column lets it be."""
+        if not self._queue:
+            return
+        row_height = self.queue_list.sizeHintForRow(0)
+        frame = 2 * self.queue_list.frameWidth() + 8  # the padding in the style sheet
+        if self.player and self.wide_now:
+            rows = min(len(self._queue), QUEUE_LEAST_ROWS)
+            self.queue_list.setMinimumHeight(rows * row_height + frame)
+            self.queue_list.setMaximumHeight(UNLIMITED)
+        else:
+            rows = min(len(self._queue), QUEUE_VISIBLE_ROWS)
+            self.queue_list.setFixedHeight(rows * row_height + frame)
 
     def _show_queue_cover(self, url: str, data: bytes) -> None:
         picture = QPixmap()

@@ -8,12 +8,12 @@ from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QHBoxLayout, QLineEdit, QPlainTextEdit
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPlainTextEdit
 
 from ..i18n import t
 from ..runner import Severity
 from . import theme
-from .widgets import Card, button, label
+from .widgets import Card, Picker, button, label
 
 LevelFilter = Literal["all", "warning", "error"]
 
@@ -97,7 +97,7 @@ class LogCard(Card):
 
         controls = QHBoxLayout()
         controls.setSpacing(8)
-        self.source = QComboBox()
+        self.source = Picker()
         self.source.addItem(t("Events"), EVENTS)
         for name in LOG_FILES:
             self.source.addItem(name, name)
@@ -107,7 +107,7 @@ class LogCard(Card):
                 "and restarts. setup.log: installing and updating the code."
             )
         )
-        self.level = QComboBox()
+        self.level = Picker()
         self.level.addItem(t("Everything"), "all")
         self.level.addItem(t("Warnings and errors"), "warning")
         self.level.addItem(t("Errors only"), "error")

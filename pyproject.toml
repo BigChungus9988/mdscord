@@ -1,6 +1,6 @@
 [project]
 name = "music-bot"
-version = "0.2.8"
+version = "0.2.9"
 description = "Discord music bot: plays music from YouTube and other sites in voice channels"
 readme = "README.md"
 # Python 3.14 exactly: the copy on GitHub may lack .python-version (uploads through the website

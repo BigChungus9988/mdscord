@@ -239,7 +239,9 @@ class BotPage(Page):
         self.playback = PlaybackPanel(
             Path("logs"), player=theme.player_layout(), wide=theme.wide_layout()
         )
-        self.body.addWidget(self.playback)
+        # In the player look the player takes the page's height (its queue and library reach
+        # down to the card under it).
+        self.body.addWidget(self.playback, stretch=1 if self.playback.player else 0)
         self.library = LibraryCard(self.playback, Path("logs"))
         self.playback.save_requested.connect(self.library.save_queue_now)
         if self.playback.player:
@@ -273,7 +275,8 @@ class BotPage(Page):
         self.logs = LogCard()
         self.logs.open_folder_requested.connect(self.open_logs_requested)
         self.events = self.logs.view
-        self.body.addStretch(1)
+        if not self.playback.player:
+            self.body.addStretch(1)
 
     def replay(self, history: list[tuple[str, str, Severity]]) -> None:
         for stamp, text, severity in history:

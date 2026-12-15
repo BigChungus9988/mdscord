@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -25,9 +26,10 @@ from ..remote import TrackInfo
 from . import icons, theme
 from .covers import is_web_address
 from .playback import ElidedLabel, PlaybackPanel, added_by, joined, square, track_length
-from .widgets import Card, ResultLabel, button, label
+from .widgets import UNLIMITED, Card, ResultLabel, button, label
 
 LIST_HEIGHT = 300
+GROWING_LIST_LEAST = 104  # about two rows
 ROW_COVER_SIZE = 40
 
 
@@ -46,8 +48,11 @@ def _confirm(parent: QWidget, question: str) -> bool:
 class _List(QScrollArea):
     """Rows that scroll inside the card once there are many of them."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, grow: bool = False) -> None:
         super().__init__()
+        # `grow`: the list may take more height than its rows when the card has room (the
+        # player look fills the column with it); otherwise it is as tall as the rows.
+        self.grow = grow
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -78,7 +83,13 @@ class _List(QScrollArea):
     def fit(self) -> None:
         """As tall as the rows, up to LIST_HEIGHT; beyond that the rows scroll."""
         self._content.adjustSize()
-        self.setFixedHeight(min(self._content.sizeHint().height(), LIST_HEIGHT))
+        height = min(self._content.sizeHint().height(), LIST_HEIGHT)
+        if self.grow:
+            # Two rows at least; the column gives it the rest of its height.
+            self.setMinimumHeight(min(height, GROWING_LIST_LEAST))
+            self.setMaximumHeight(UNLIMITED)
+        else:
+            self.setFixedHeight(height)
 
     def widgets(self) -> list[QWidget]:
         found: list[QWidget] = []
@@ -139,7 +150,13 @@ class LibraryCard(Card):
         self.pages = QStackedWidget()
         self.pages.addWidget(self._build_history())
         self.pages.addWidget(self._build_saved())
-        self.body.addWidget(self.pages)
+        # In the player look the card fills the column: the lists take the height, and a
+        # note about an empty list stands in the middle.
+        self.body.addWidget(self.pages, stretch=1 if self.player else 0)
+        if self.player:
+            for note in (self.history_empty, self.saved_empty):
+                note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                note.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Expanding)
         self.result = ResultLabel()
         self.body.addWidget(self.result)
 
@@ -161,7 +178,7 @@ class LibraryCard(Card):
             t("Tracks played through this computer will show up here."), role="muted"
         )
         layout.addWidget(self.history_empty)
-        self.history_list = _List()
+        self.history_list = _List(grow=self.player)
         layout.addWidget(self.history_list)
         if not self.player:
             footer = QHBoxLayout()
@@ -186,7 +203,7 @@ class LibraryCard(Card):
             t("No saved playlists yet. Start some music, then save it here."), role="muted"
         )
         layout.addWidget(self.saved_empty)
-        self.saved_list = _List()
+        self.saved_list = _List(grow=self.player)
         layout.addWidget(self.saved_list)
         return page
 

@@ -145,6 +145,30 @@ def wide_layout() -> bool:
     return layout == "player"
 
 
+# Window sizes for each layout, as (width, height): the smallest the layout still fits in,
+# the size it opens at (and gets when the layout is picked) and the largest it still fills.
+# The main window has the menu on the left; the client window has the cards alone.
+WINDOW_SIZES: dict[str, dict[str, tuple[tuple[int, int], tuple[int, int], tuple[int, int]]]] = {
+    "client": {
+        "player": ((1000, 680), (1200, 860), (2560, 1600)),
+        "compact": ((500, 700), (580, 900), (760, 1320)),
+        "classic": ((480, 600), (560, 860), (760, 1320)),
+    },
+    "main": {
+        "player": ((1240, 720), (1440, 900), (2560, 1600)),
+        "compact": ((900, 640), (1040, 880), (1240, 1320)),
+        "classic": ((880, 600), (1040, 860), (1240, 1320)),
+    },
+}
+
+
+def window_sizes(
+    kind: str, for_layout: str | None = None
+) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
+    """The smallest, usual and largest size of a window ("client" or "main") in a layout."""
+    return WINDOW_SIZES[kind][clean_layout(for_layout or layout)]
+
+
 def current_skin() -> skins.Skin | None:
     """The skin in use, or None for the usual look."""
     return skins.SKINS[skin_name]

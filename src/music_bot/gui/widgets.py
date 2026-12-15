@@ -3,10 +3,20 @@
 from collections.abc import Callable
 from typing import Literal
 
-from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPaintEvent, QPixmap
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QIcon,
+    QImage,
+    QPainter,
+    QPaintEvent,
+    QPixmap,
+    QWheelEvent,
+)
 from PySide6.QtWidgets import (
     QButtonGroup,
+    QComboBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -18,9 +28,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import i18n
+from .. import desktop, i18n
 from . import theme
-from .decor import paint_screws
+from .decor import Plate, paint_screws
 
 ResultState = Literal["ok", "error", "warn", "busy", ""]
 
@@ -87,6 +97,15 @@ class ResultLabel(QLabel):
         self.setVisible(bool(text))
 
 
+class Picker(QComboBox):
+    """A drop-down list that the mouse wheel does not switch: the wheel over it scrolls the
+    page, so that scrolling past it never picks another voice channel by accident. A click
+    or the keyboard still pick."""
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        event.ignore()  # the page under it scrolls instead
+
+
 class Card(QFrame):
     """A rounded panel with an optional title."""
 
@@ -105,6 +124,83 @@ class Card(QFrame):
             painter = QPainter(self)
             paint_screws(self, painter)
             painter.end()
+
+
+UNLIMITED = 16777215  # Qt's QWIDGETSIZE_MAX: no maximum size
+
+
+def needed_width(window: QWidget, scroll: QScrollArea) -> int:
+    """How wide the window must be for the cards in `scroll` to fit without being cut off
+    (the scroll area never scrolls sideways). 0 until the window is on screen."""
+    content = scroll.widget()
+    if not window.isVisible() or content is None:
+        return 0
+    around = window.width() - scroll.viewport().width()
+    bar = scroll.verticalScrollBar()
+    if not bar.isVisible():
+        around += bar.sizeHint().width()
+    return around + content.minimumSizeHint().width()
+
+
+def fit_window(
+    window: QWidget, kind: str, *, resize: bool, fits: QScrollArea | None = None
+) -> None:
+    """Hold the window between the smallest and largest size of the current layout.
+
+    With `resize` it also gets the layout's usual size (on opening, and when the layout is
+    picked), centered on its screen. With `fits`, the smallest width is also wide enough for
+    the cards in that scroll area (a long word in a language, or a large font). Sizes never
+    go past the screen's free area.
+    """
+    (least_w, least_h), (usual_w, usual_h), (most_w, most_h) = theme.window_sizes(kind)
+    if fits is not None:
+        least_w = max(least_w, needed_width(window, fits))
+        usual_w = max(usual_w, least_w)
+    screen = window.screen() or QGuiApplication.primaryScreen()
+    room = screen.availableGeometry() if screen is not None else None
+    if room is not None:
+        least_w, least_h = min(least_w, room.width()), min(least_h, room.height())
+        usual_w = max(least_w, min(usual_w, room.width() - 40))
+        usual_h = max(least_h, min(usual_h, room.height() - 60))
+    window.setMinimumSize(QSize(least_w, least_h))
+    window.setMaximumSize(QSize(max(least_w, most_w), max(least_h, most_h)))
+    if not resize:
+        return
+    if window.isMaximized() or window.isFullScreen():
+        window.showNormal()
+    window.resize(usual_w, usual_h)
+    if room is not None and window.isVisible():
+        frame = window.frameGeometry()
+        frame.moveCenter(room.center())
+        window.move(max(room.left(), frame.left()), max(room.top(), frame.top()))
+
+
+class WindowFit(QObject):
+    """Keeps a window within its layout's sizes (see fit_window), also when the cards in it
+    need more width after it was resized, rearranged, translated or given another skin."""
+
+    def __init__(self, window: QWidget, kind: str, scroll: Callable[[], QScrollArea | None]):
+        super().__init__(window)
+        self.window = window
+        self.kind = kind
+        self.scroll = scroll
+        self._later = QTimer(self)
+        self._later.setSingleShot(True)
+        self._later.setInterval(0)  # after the layouts have settled
+        self._later.timeout.connect(lambda: self.apply(resize=False))
+        window.installEventFilter(self)
+
+    def apply(self, *, resize: bool) -> None:
+        """Set the limits of the current layout; with `resize` also its usual size."""
+        fit_window(self.window, self.kind, resize=resize, fits=self.scroll())
+        if not resize:
+            return
+        self._later.start()  # the cards' width is known only once they are laid out
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.window and event.type() in (QEvent.Type.Show, QEvent.Type.Resize):
+            self._later.start()
+        return super().eventFilter(watched, event)
 
 
 class _PageContent(QWidget):
@@ -368,3 +464,36 @@ ACCENT_NAMES = {
     "orange": "Orange",
     "pink": "Pink",
 }
+
+
+def brand_plate(icon: QIcon) -> QWidget:
+    """The program's icon and name, and in the player look the skin's line under the name;
+    on a metal plate with screws in the skins that have one (the Hi-Fi deck)."""
+    plate = theme.decor("plate")
+    brand = Plate()
+    brand.setObjectName("brandPlate" if plate else "brand")
+    row = QHBoxLayout(brand)
+    row.setContentsMargins(*((16, 10, 12, 10) if plate else (0, 0, 0, 0)))
+    row.setSpacing(10)
+    if not plate:
+        logo = QLabel()
+        if not icon.isNull():
+            logo.setPixmap(icon.pixmap(34, 34))
+        row.addWidget(logo)
+    names = QVBoxLayout()
+    names.setSpacing(0)
+    name = QLabel(desktop.APP_NAME.upper() if theme.decor("upper") else desktop.APP_NAME)
+    name.setObjectName("appName")
+    names.addWidget(name)
+    if theme.player_layout():
+        skin = theme.current_skin()
+        tagline = QLabel(
+            skin.tagline if skin is not None and skin.tagline else i18n.t("bot for Discord")
+        )
+        tagline.setObjectName("tagline")
+        names.addWidget(tagline)
+    row.addLayout(names, stretch=1)
+    head = art_label("head", 30, 30)
+    if head is not None:
+        row.addWidget(head)
+    return brand

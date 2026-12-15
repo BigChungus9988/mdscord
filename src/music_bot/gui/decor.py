@@ -59,33 +59,58 @@ def _hero_art() -> QPixmap | None:
     return None if picture.isNull() else picture
 
 
+SUN_AT = 0.515  # where the sun is across the skin's hero picture (synthwave-hero.png)
+
+
 class Plate(QFrame):
     """A panel that gets screws in its corners, or the skin's sunset behind the track."""
 
+    def __init__(self) -> None:
+        super().__init__()
+        # In one column the sunset stays behind this widget (the cover), not under the title.
+        self.art_behind: QWidget | None = None
+
+    def art_height(self) -> float:
+        """How tall the sunset is drawn: the whole panel when wide, else down to the cover."""
+        if self.width() >= 2 * self.height():
+            return float(self.height())
+        behind = self.art_behind
+        if behind is None or not behind.isVisible():
+            return 0.0
+        return float(behind.geometry().bottom() + behind.geometry().top())
+
     def paintEvent(self, event: QPaintEvent) -> None:
         super().paintEvent(event)
-        # Only behind the wide look: over the one column it would run under the title.
-        wide = self.width() >= 2 * self.height()
-        sunset = wide and self.objectName() == "hero" and theme.decor("sunset")
-        picture = _hero_art() if sunset else None
+        sunset = self.objectName() == "hero" and theme.decor("sunset")
+        band = self.art_height() if sunset else 0.0
+        picture = _hero_art() if band > 0 else None
         if not theme.decor("screws") and picture is None:
             return
         painter = QPainter(self)
         if picture is not None:
-            # At the right edge, as tall as the panel, inside its rounded border.
+            # At the right edge, as tall as the band, inside the panel's rounded border.
             painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
             inner = QRectF(self.rect()).adjusted(1.5, 1.5, -1.5, -1.5)
             clip = QPainterPath()
             clip.addRoundedRect(inner, 5, 5)
             painter.setClipPath(clip)
-            height = inner.height()
-            width = picture.width() * height / max(1, picture.height())
-            painter.drawPixmap(
-                QRectF(inner.right() - width, inner.top(), width, height),
-                picture,
-                QRectF(picture.rect()),
-            )
+            height = min(band, inner.height())
+            behind = self.art_behind
+            if height >= inner.height() - 1 or behind is None:
+                # Wide: at the right edge, as tall as the panel.
+                width = picture.width() * height / max(1, picture.height())
+                place = QRectF(inner.right() - width, inner.top(), width, height)
+            else:
+                # One column: across the whole width down to under the cover, with the sun
+                # behind the cover's middle (the bottom of the grid is cut off).
+                scale = max(height / max(1, picture.height()), inner.width() / picture.width())
+                width, tall = picture.width() * scale, picture.height() * scale
+                middle = behind.geometry().center().x()
+                place = QRectF(middle - width * SUN_AT, inner.top(), width, tall)
+                painter.setClipRect(QRectF(inner.left(), inner.top(), inner.width(), height))
+                painter.setClipPath(clip, Qt.ClipOperation.IntersectClip)
+            painter.drawPixmap(place, picture, QRectF(picture.rect()))
             painter.setClipping(False)
         if theme.decor("screws"):
             paint_screws(self, painter)

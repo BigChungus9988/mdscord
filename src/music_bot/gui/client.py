@@ -17,7 +17,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QInputDialog,
-    QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -47,7 +46,8 @@ from .widgets import (
     LanguageSwitch,
     LookPicker,
     StatusDot,
-    art_label,
+    WindowFit,
+    brand_plate,
     button,
     label,
     restyle,
@@ -119,13 +119,14 @@ class ClientWindow(QMainWindow):
         self.runner = BotRunner(root_dir, self._bridge.runner_event.emit)
 
         self.setWindowTitle(desktop.APP_NAME)
-        self.setMinimumSize(460, 560)
-        self.resize(520, 820)
         with contextlib.suppress(ConfigError):
             loaded = load_settings()
             i18n.set_language(loaded.language)
             theme.apply(theme.ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
+        # Each layout has its own usual, smallest and largest window size.
+        self._fit = WindowFit(self, "client", lambda: getattr(self, "_scroll", None))
+        self._fit.apply(resize=True)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
         self.media = MediaControls(lambda: self.playback, lambda: int(self.winId()))
@@ -158,17 +159,9 @@ class ClientWindow(QMainWindow):
 
         brand = QHBoxLayout()
         brand.setSpacing(10)
-        logo = QLabel()
-        icon = QApplication.windowIcon()
-        if not icon.isNull():
-            logo.setPixmap(icon.pixmap(32, 32))
-        brand.addWidget(logo)
-        name = QLabel(desktop.APP_NAME)
-        name.setObjectName("appName")
-        brand.addWidget(name, stretch=1)
-        head = art_label("head", 32, 32)
-        if head is not None:
-            brand.addWidget(head)
+        # The same name plate as in the main window (a metal plate on the Hi-Fi deck).
+        brand.addWidget(brand_plate(QApplication.windowIcon()))
+        brand.addStretch(1)
         # In Ukrainian, a gift box adds the track sewn into the client exe.
         self.gift = GiftButton(size=44)
         self.gift.clicked.connect(lambda: self.gift.open(self.playback))
@@ -191,6 +184,7 @@ class ClientWindow(QMainWindow):
         cards.setSpacing(16)
         scroll.setWidget(content)
         layout.addWidget(scroll, stretch=1)
+        self._scroll = scroll
 
         # The status on the left and the one big button on the right, as in the mockups.
         card = Card()
@@ -227,7 +221,9 @@ class ClientWindow(QMainWindow):
             player=theme.player_layout(),
             wide=theme.wide_layout(),
         )
-        cards.addWidget(self.playback)
+        # In the player look the player takes the window's height (its queue and library
+        # reach down to the cards under it), as in the mockups.
+        cards.addWidget(self.playback, stretch=1 if self.playback.player else 0)
         self.playback.changed.connect(self._refresh_media)
         self.library = LibraryCard(self.playback, self.root_dir / self._log_dir)
         self.playback.save_requested.connect(self.library.save_queue_now)
@@ -247,7 +243,7 @@ class ClientWindow(QMainWindow):
         ):
             steps.addWidget(label(step, role="step"))
         help_card.body.addLayout(steps)
-        cards.addWidget(help_card)
+        help_card.body.addStretch(1)
 
         version_card = Card(t("Program version"))
         self.version_line = label(role="muted")
@@ -261,8 +257,18 @@ class ClientWindow(QMainWindow):
         self.check_update_button = button(t("Check for updates"), kind="link")
         self.check_update_button.clicked.connect(self.check_for_update)
         version_card.body.addWidget(self.check_update_button, alignment=Qt.AlignmentFlag.AlignLeft)
-        cards.addWidget(version_card)
-        cards.addStretch(1)
+        version_card.body.addStretch(1)
+        if self.playback.wide:
+            # Side by side under the wide player; one under the other in a narrow window.
+            bottom = QHBoxLayout()
+            bottom.setSpacing(16)
+            bottom.addWidget(help_card, stretch=3)
+            bottom.addWidget(version_card, stretch=2)
+            cards.addLayout(bottom)
+        else:
+            cards.addWidget(help_card)
+            cards.addWidget(version_card)
+            cards.addStretch(1)
         self._show_version()
 
         footer = QHBoxLayout()
@@ -361,6 +367,7 @@ class ClientWindow(QMainWindow):
             example_path=self.root_dir / ".env.example",
         )
         self._redraw_look()
+        self._fit.apply(resize=True)
 
     def _system_look_changed(self) -> None:
         if theme.mode == "system":
@@ -374,6 +381,8 @@ class ClientWindow(QMainWindow):
     def _rebuild(self) -> None:
         """Build the window again (new language or colors), keeping what it shows."""
         self._build()
+        # Another language or skin may need a wider window (see fit_window).
+        self._fit.apply(resize=False)
         if self._tray is not None:
             self._tray_show.setText(t("Open Music Bot"))
             self._tray_leave.setText(t("Quit the program"))
