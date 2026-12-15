@@ -186,6 +186,10 @@ MESSAGES: dict[str, dict[str, str]] = {
         "uk": "➕ Додано треків із плейлиста: {added}",
         "ru": "➕ Добавлено треков из плейлиста: {added}",
     },
+    "➕ Tracks added: {added}": {
+        "uk": "➕ Додано треків: {added}",
+        "ru": "➕ Добавлено треков: {added}",
+    },
     "Playing now: {title}": {
         "uk": "Зараз грає: {title}",
         "ru": "Сейчас играет: {title}",

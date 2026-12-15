@@ -176,14 +176,21 @@ class MusicCog(commands.Cog):
             return player
 
     @staticmethod
-    def _enqueued_text(tracks: list[Track], added: int, *, started: bool, queue_size: int) -> str:
+    def _enqueued_text(
+        tracks: list[Track], added: int, *, started: bool, queue_size: int, playlist: bool = True
+    ) -> str:
+        """What was added. Several tracks come from a playlist, or (playlist=False) from
+        several links in one message."""
         if len(tracks) == 1:
             track = tracks[0]
             line = f"**{ui.track_link(track)}** `{ui.track_length(track)}`"
             if started:
                 return t("▶️ Playing {line}", line=line)
             return t("➕ Queued at position {queue_size}: {line}", queue_size=queue_size, line=line)
-        text = t("➕ Tracks added from the playlist: {added}", added=added)
+        if playlist:
+            text = t("➕ Tracks added from the playlist: {added}", added=added)
+        else:
+            text = t("➕ Tracks added: {added}", added=added)
         if added < len(tracks):
             text += t(" ({value} more didn't fit: the queue is full)", value=len(tracks) - added)
         return text
@@ -512,15 +519,22 @@ class MusicCog(commands.Cog):
         added = player.enqueue(tracks)
         if added == 0:
             raise MusicError(t("The queue is full. Listen to it or clear it with /stop."))
-        if not started:
+        playlist = len(links) == 1
+        # The player's chat hears about it, unless the answer goes there anyway (the same chat).
+        answered_there = message.guild is not None and player.text_channel == message.channel
+        if not started and not answered_there:
             await player.announce(
-                self._enqueued_text(tracks, added, started=False, queue_size=len(player.queue))
+                self._enqueued_text(
+                    tracks, added, started=False, queue_size=len(player.queue), playlist=playlist
+                )
             )
         if message.guild is None:  # a direct message: tell the sender where the tracks are
             return self._direct_answer(
                 tracks, added, started=started, queue_size=len(player.queue), skipped=len(problems)
             )
-        text = self._enqueued_text(tracks, added, started=started, queue_size=len(player.queue))
+        text = self._enqueued_text(
+            tracks, added, started=started, queue_size=len(player.queue), playlist=playlist
+        )
         if problems:
             text += "\n" + t(
                 "⚠️ Links not added: {count}. {error}", count=len(problems), error=problems[0]

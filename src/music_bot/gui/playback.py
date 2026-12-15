@@ -1045,9 +1045,12 @@ class PlaybackPanel(Card):
             self._send_volume()  # the level picked while this one was on its way
             if reply.ok:
                 return
-            # Not applied: the same level picked again has to be sent again.
-            self._volume_target = None
-            self._volume_sent = None
+            if not self._busy(("volume",)):
+                # Not applied, and nothing newer on its way: the slider goes back to the bot's
+                # level, and the same level picked again is sent again.
+                self._volume_target = None
+                self._volume_sent = None
+            # Otherwise a newer level just went out: the slider keeps it until the bot reports it.
         self.result.show_result("ok" if reply.ok else "error", reply.text)
         if reply.ok and pending.from_field:
             self.query.clear()
