@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import t
+from ..core.i18n import t
 from .widgets import ResultLabel, ResultState, button, label
 
 STEPS = 4

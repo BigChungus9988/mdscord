@@ -12,9 +12,9 @@ from typing import Protocol
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 
-from ..config import Settings
-from ..hosting import BEAT_SECONDS, Coordinator, DiscordBoard, View
-from ..i18n import t
+from ..core.config import Settings
+from ..core.i18n import t
+from ..host.hosting import BEAT_SECONDS, Coordinator, DiscordBoard, View
 
 # While someone else hosts, or nobody: how often to look who it is.
 IDLE_POLL_SECONDS = 30.0

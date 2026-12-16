@@ -10,8 +10,8 @@ from typing import Literal
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPlainTextEdit
 
-from ..i18n import t
-from ..runner import Severity
+from ..core.i18n import t
+from ..host.runner import Severity
 from . import theme
 from .widgets import Card, Picker, button, label
 

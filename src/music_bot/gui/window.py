@@ -29,16 +29,23 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import client_exe, desktop, i18n, version, youtube_cookies
-from ..config import ConfigError, Settings, load_settings
-from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
-from ..doctor import CheckResult, iter_results, summarize
-from ..envfile import update_env_file
-from ..hosting import View
-from ..i18n import t
-from ..pack import Archive, create_archive, default_archive_name, format_size
-from ..runner import BotRunner, Event, Finished, LogLine, Online, Phase, PhaseChanged
-from ..token_setup import (
+from ..core import i18n, version
+from ..core.config import ConfigError, Settings, load_settings
+from ..core.envfile import update_env_file
+from ..core.i18n import t
+from ..host import client_exe, desktop, youtube_cookies
+from ..host.control import (
+    EXIT_ALREADY_RUNNING,
+    EXIT_CONFIG_ERROR,
+    EXIT_LOGIN_FAILED,
+    EXIT_OK,
+    Control,
+)
+from ..host.doctor import CheckResult, iter_results, summarize
+from ..host.hosting import View
+from ..host.pack import Archive, create_archive, default_archive_name, format_size
+from ..host.runner import BotRunner, Event, Finished, LogLine, Online, Phase, PhaseChanged
+from ..host.token_setup import (
     DEVELOPER_PORTAL,
     TokenCheck,
     bot_id_from_token,
@@ -50,6 +57,8 @@ from ..token_setup import (
 )
 from . import theme
 from .cookies import cookies_failed_text, saved_cookies_state
+from .experimental import switch as experiment
+from .experimental.switch import ExperimentBox
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .media import MediaControls
@@ -119,6 +128,7 @@ class MainWindow(QMainWindow):
             theme.apply(ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
             theme.set_animation(loaded.animation)
+            experiment.set_enabled(loaded.experimental)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "main", lambda: getattr(self, "bot_page", None))
         self._fit.apply(resize=True)
@@ -239,6 +249,14 @@ class MainWindow(QMainWindow):
         setup.setToolTip(setup.hint)
         setup.clicked.connect(self.open_setup)
         side.addWidget(setup)
+        # The experimental version: absurd controls (experimental/switch.py), at the bottom.
+        self.experiment_box = ExperimentBox(stacked=True)
+        self.experiment_box.toggled.connect(self.set_experimental)
+        self.experiment_box.lab_requested.connect(
+            lambda: self.bot_page.playback.experiment.open_lab()
+        )
+        side.addWidget(self.experiment_box)
+        side.addSpacing(4)
         self.language_switch = LanguageSwitch()
         self.language_switch.setToolTip("Language / Мова / Язык")
         self.language_switch.changed.connect(self.set_language)
@@ -365,6 +383,15 @@ class MainWindow(QMainWindow):
             example_path=self.root_dir / ".env.example",
         )
         self._redraw_look()
+
+    def set_experimental(self, on: bool) -> None:
+        """Turn the experimental version on or off now, and remember it in .env."""
+        experiment.set_enabled(on)
+        update_env_file(
+            self.root_dir / ".env",
+            {"EXPERIMENTAL": "true" if on else None},
+            example_path=self.root_dir / ".env.example",
+        )
 
     def _system_look_changed(self) -> None:
         if theme.mode == "system":

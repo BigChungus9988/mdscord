@@ -1,6 +1,6 @@
 [project]
 name = "music-bot"
-version = "0.2.10"
+version = "0.2.15"
 description = "Discord music bot: plays music from YouTube and other sites in voice channels"
 readme = "README.md"
 # Python 3.14 exactly: the copy on GitHub may lack .python-version (uploads through the website
@@ -54,9 +54,12 @@ ignore = [
 # Qt names its event handlers in camelCase (paintEvent, closeEvent).
 "src/music_bot/gui/**" = ["N802"]
 # Translations are one text per line, however long.
-"src/music_bot/locales.py" = ["E501"]
+"src/music_bot/core/locales.py" = ["E501"]
 # The skins' style rules and texts read better on one line each.
 "src/music_bot/gui/skins.py" = ["E501"]
+# The drawn skins name a drawing's width and height W and H, as the mockups do,
+# beside w for the widget itself.
+"src/music_bot/gui/looks/**" = ["N803", "N806"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

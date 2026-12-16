@@ -21,10 +21,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import t
-from ..library import FILE_NAME, NAME_LIMIT, PLAYLISTS_LIMIT, Library, Playlist
-from ..remote import TRACKS_LIMIT, TrackInfo
-from . import icons, theme
+from ..core.i18n import t
+from ..host.library import FILE_NAME, NAME_LIMIT, PLAYLISTS_LIMIT, Library, Playlist
+from ..host.remote import TRACKS_LIMIT, TrackInfo
+from . import icons, looks, theme
 from .covers import is_web_address
 from .playback import ElidedLabel, PlaybackPanel, added_by, joined, square, track_length
 from .widgets import UNLIMITED, Card, ResultLabel, button, label
@@ -244,6 +244,10 @@ class LibraryCard(Card):
         layout.addLayout(names, stretch=1)
         for action in actions:
             layout.addWidget(action)
+        if self.player and looks.current() is not None:
+            from .looks import tune as look_tune
+
+            look_tune.library_row(row, actions)
         return row
 
     def _play_buttons(
@@ -256,6 +260,8 @@ class LibraryCard(Card):
             color = theme.color("roundIcon", theme.color("text"))
             play.setIcon(icons.icon("play", color, 12))
             add.setIcon(icons.icon("plus", color, 14))
+            play.setProperty("lk_icon", "play")
+            add.setProperty("lk_icon", "plus")
             for widget in (play, add):
                 widget.setFixedSize(30, 30)
                 widget.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -274,6 +280,7 @@ class LibraryCard(Card):
                     icons.icon("shuffle", theme.color("roundIcon", theme.color("text")), 14)
                 )
                 mixed.setFixedSize(30, 30)
+                mixed.setProperty("lk_icon", "shuffle")
                 mixed.setCursor(Qt.CursorShape.PointingHandCursor)
             else:
                 mixed = button(t("Shuffle"))

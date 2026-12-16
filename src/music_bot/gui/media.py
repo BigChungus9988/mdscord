@@ -10,8 +10,8 @@ from PySide6.QtCore import QObject
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMenu
 
-from ..i18n import t
-from ..remote import Action
+from ..core.i18n import t
+from ..host.remote import Action
 from .playback import PlaybackPanel
 
 log = logging.getLogger(__name__)

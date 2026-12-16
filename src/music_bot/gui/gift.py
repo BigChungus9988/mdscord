@@ -31,8 +31,8 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QAbstractButton, QToolTip, QWidget
 
-from .. import i18n
-from ..i18n import t
+from ..core import i18n
+from ..core.i18n import t
 from .playback import PlaybackPanel
 
 SIZE = 72  # the side the box is drawn for, in logical pixels; a smaller button scales it down

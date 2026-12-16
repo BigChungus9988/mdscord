@@ -7,7 +7,7 @@
 // It works in one of two ways:
 // * Next to the project files (the folder with pyproject.toml): as described above.
 // * As the client MusicBot.exe: the end of the file carries a payload (the bot token and a
-//   public GitHub repository, see src/music_bot/client_exe.py). Then the code lives in
+//   public GitHub repository, see src/music_bot/host/client_exe.py). Then the code lives in
 //   %LOCALAPPDATA%\MusicBot\app: the launcher downloads it from GitHub, updates it when the
 //   repository has a newer commit, writes the token into .env there and opens the simple
 //   window with one button.
@@ -328,7 +328,7 @@ internal sealed class Payload
 {
     private static readonly byte[] Magic = Encoding.ASCII.GetBytes("MBPAYLD1");
     // Symbolic scrambling only, not protection: it hides the token from a text editor and from
-    // secret scanners. Must match _XOR_KEY in src/music_bot/client_exe.py.
+    // secret scanners. Must match _XOR_KEY in src/music_bot/host/client_exe.py.
     private static readonly byte[] Key = Encoding.ASCII.GetBytes("MusicBot-launcher");
     private const int MaxLength = 64 * 1024;
 

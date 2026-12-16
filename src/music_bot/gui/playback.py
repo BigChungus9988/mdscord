@@ -43,11 +43,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..i18n import t
-from ..remote import Action, Mailbox, RemoteReply, RemoteRequest, RemoteState, TrackInfo
+from ..core.i18n import t
+from ..host.remote import Action, Mailbox, RemoteReply, RemoteRequest, RemoteState, TrackInfo
 from . import decor as drawn
-from . import icons, theme
+from . import icons, looks, theme
 from .covers import CoverLoader, is_web_address
+from .experimental import switch as experiment
 from .widgets import UNLIMITED, Card, Picker, ResultLabel, button, label, restyle
 
 # How often the card looks at what the bot reports, and how long it waits for an answer.
@@ -91,6 +92,9 @@ SEEK_NEAR_SECONDS = 2.0
 SEEK_HOLD_SECONDS = 4.0
 # A track the bot skipped (it could not be played) is shown with the reason, if this recent.
 PROBLEM_SHOW_SECONDS = 600.0
+# The experimental chewing-gum bar (experimental/switch.py): the handle goes only this share of
+# the way to where the mouse pulls it, and stays there when let go (the gum springs back).
+GUM_KEEP = 0.6
 
 _PLAY_ACTIONS = ("play_now", "enqueue", "search")
 _CONTROL_ACTIONS = ("toggle_pause", "next", "previous", "shuffle")
@@ -231,6 +235,8 @@ class PickSlider(QSlider):
     """
 
     picked = Signal(int)
+    gum_moved = Signal()  # the gum (experimental) was pulled
+    gum_released = Signal(float)  # let go, with where the mouse pulled it
     _KEYS = (
         Qt.Key.Key_Left,
         Qt.Key.Key_Right,
@@ -247,6 +253,10 @@ class PickSlider(QSlider):
         self._dragging = False
         # "segments" or "bars": drawn by decor.paint_segments instead of the style sheet.
         self.painted = painted
+        # The experimental chewing gum: the value lags behind the mouse (GUM_KEEP).
+        self.gum = False
+        self.gum_pull: float | None = None  # where the mouse pulls the gum, while it does
+        self._gum_anchor = 0
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         if painted:
             self.setMinimumHeight(22 if painted == "segments" else 30)
@@ -262,9 +272,33 @@ class PickSlider(QSlider):
             self.setValue(value)
             self.blockSignals(False)
 
+    def x_of(self, value: int) -> float:
+        """Where the handle's middle is for a value (the opposite of value_at)."""
+        span_values = max(1, self.maximum() - self.minimum())
+        share = (value - self.minimum()) / span_values
+        if self.painted:
+            inset = getattr(self, "inset", 0)
+            return inset + share * max(1, self.width() - 2 * inset)
+        option = QStyleOptionSlider()
+        self.initStyleOption(option)
+        style = self.style()
+        groove = style.subControlRect(
+            QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderGroove, self
+        )
+        handle = style.subControlRect(
+            QStyle.ComplexControl.CC_Slider, option, QStyle.SubControl.SC_SliderHandle, self
+        )
+        span = max(1, groove.width() - handle.width())
+        return groove.x() + handle.width() / 2 + share * span
+
+    def _gum_value(self, x: float) -> int:
+        target = self.value_at(x)
+        return round(self._gum_anchor + (target - self._gum_anchor) * GUM_KEEP)
+
     def value_at(self, x: float) -> int:
         if self.painted:
-            share = max(0.0, min(x / max(1, self.width()), 1.0))
+            inset = getattr(self, "inset", 0)
+            share = max(0.0, min((x - inset) / max(1, self.width() - 2 * inset), 1.0))
             return self.minimum() + round(share * (self.maximum() - self.minimum()))
         option = QStyleOptionSlider()
         self.initStyleOption(option)
@@ -286,14 +320,27 @@ class PickSlider(QSlider):
             super().mousePressEvent(event)
             return
         self._dragging = True
-        self.setValue(self.value_at(event.position().x()))
+        x = event.position().x()
+        if self.gum:
+            self._gum_anchor = self.value()
+            self.gum_pull = x
+            self.setValue(self._gum_value(x))
+            self.gum_moved.emit()
+        else:
+            self.setValue(self.value_at(x))
         event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if not self._dragging:
             super().mouseMoveEvent(event)
             return
-        self.setValue(self.value_at(event.position().x()))
+        x = event.position().x()
+        if self.gum_pull is not None:
+            self.gum_pull = x
+            self.setValue(self._gum_value(x))
+            self.gum_moved.emit()
+        else:
+            self.setValue(self.value_at(x))
         event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -301,7 +348,13 @@ class PickSlider(QSlider):
             super().mouseReleaseEvent(event)
             return
         self._dragging = False
-        self.setValue(self.value_at(event.position().x()))
+        x = event.position().x()
+        if self.gum_pull is not None:
+            self.gum_pull = None
+            self.setValue(self._gum_value(x))
+            self.gum_released.emit(x)
+        else:
+            self.setValue(self.value_at(x))
         event.accept()
         self.picked.emit(self.value())
 
@@ -387,6 +440,10 @@ class QueueRow(QWidget):
             keep.setRetainSizeWhenHidden(True)
             self.remove.setSizePolicy(keep)
             self.remove.hide()
+            if looks.current() is not None:
+                from .looks import tune as look_tune
+
+                look_tune.queue_row(self)
 
     def enterEvent(self, event: QEnterEvent) -> None:
         super().enterEvent(event)
@@ -457,6 +514,8 @@ class PlaybackPanel(Card):
         self.wide = player and wide
         self._cover_size = PLAYER_COVER_SIZE if player else COVER_SIZE
         self._queue_covers: dict[str, list[QLabel]] = {}
+        # the window's library card, which a skin's look places beside the queue
+        self.library_card: QWidget | None = None
         self.mailbox = Mailbox(runtime_dir)
         self.covers = covers or CoverLoader()
         self.covers.loaded.connect(self._cover_loaded)
@@ -501,7 +560,13 @@ class PlaybackPanel(Card):
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.poll)
         self._timer.start(POLL_MS)
+        # The experimental odd volume controls reach a louder level slowly (experimental/switch.py).
+        self._ramp_target: int | None = None
+        self._ramp = QTimer(self)
+        self._ramp.setInterval(experiment.RAMP_MS)
+        self._ramp.timeout.connect(self._ramp_on)
         self._show()
+        self.experiment = experiment.attach(self)
 
     # ----- building -----
 
@@ -791,6 +856,12 @@ class PlaybackPanel(Card):
     def _arrange(self, *, wide: bool) -> None:
         """Lay the player out wide (cover beside the track, two columns) or as one column."""
         self.wide_now = wide
+        if getattr(self, "_lk_tuned", False):
+            # The look places everything itself (see looks.tune).
+            from .looks import tune as look_tune
+
+            look_tune.arranged(self)
+            return
         for box in (self.info_box, self.controls_box):
             while box.count():
                 box.takeAt(0)
@@ -868,6 +939,8 @@ class PlaybackPanel(Card):
 
     def _fit_cover(self) -> None:
         """The cover's size: it grows with a wide window, so that the top is not a thin strip."""
+        if getattr(self, "_lk_tuned", False):
+            return
         if self._lcd:
             size = DECK_COVER_SIZE
         elif self.wide_now:
@@ -1261,6 +1334,44 @@ class PlaybackPanel(Card):
             self._seek_answered_at = None
         self._show_progress()
 
+    @property
+    def volume_ready(self) -> bool:
+        """Whether a volume set here reaches the bot now."""
+        return self._hosting_here and self._state is not None
+
+    def experiment_volume(self, value: int) -> bool:
+        """Set the volume from the experimental lab: down at once, up step by step.
+
+        False if the bot can't be reached from here now.
+        """
+        if not self.volume_ready:
+            return False
+        self._ramp_target = max(0, min(100, int(value)))
+        self._ramp_on()
+        if self._ramp_target is not None:
+            self._ramp.start()
+        return True
+
+    @property
+    def ramping(self) -> bool:
+        """The lab's level is still on its way up."""
+        return self._ramp_target is not None
+
+    def _ramp_on(self) -> None:
+        target = self._ramp_target
+        if target is None or self.volume.dragging or not self.volume_ready:
+            self._ramp_target = None
+            self._ramp.stop()
+            return
+        level = experiment.ramp_step(self.volume.value(), target)
+        self.volume.show_value(level)
+        self.volume_label.setText(self._volume_text(level))
+        self._want_volume(level)
+        self._send_volume()
+        if level == target:
+            self._ramp_target = None
+            self._ramp.stop()
+
     def _volume_moved(self, value: int) -> None:
         self.volume_label.setText(self._volume_text(value))
         if self.volume.dragging:
@@ -1378,7 +1489,8 @@ class PlaybackPanel(Card):
         if self.player:
             # The row under the field always names the channel; it is picked only while the
             # bot is in none (once in one, the music goes there).
-            self.channel.setVisible(ready)
+            # The look always shows the channel's place (greyed out until it can be picked).
+            self.channel.setVisible(ready or getattr(self, "_lk_tuned", False))
             self.channel.setEnabled(pick_channel)
             if ready and state is not None and state.in_voice:
                 self._show_joined_channel(state.channel)
@@ -1409,6 +1521,10 @@ class PlaybackPanel(Card):
                 shape,
                 color.name(QColor.NameFormat.HexArgb) + grey.name(QColor.NameFormat.HexArgb),
             )
+            widget.setProperty("lk_icon", shape)
+            if getattr(self, "_lk_tuned", False):
+                widget.update()
+                continue
             if self._icons.get(name) != key:
                 self._icons[name] = key
                 widget.setIcon(transport_icon(shape, color, size, grey))
@@ -1503,6 +1619,11 @@ class PlaybackPanel(Card):
             self.elapsed.setText(clock(position))
         if self.player and theme.decor("remaining") and not live:
             self.total.setText("-" + clock(max(0.0, current.duration - position)))
+        if getattr(self, "_lk_tuned", False):
+            from .looks import tune as look_tune
+
+            self.hero_frame.update()
+            look_tune.spin(self)
 
     def _set_cover(self, url: str) -> None:
         if url == self._cover_url:
@@ -1510,6 +1631,8 @@ class PlaybackPanel(Card):
         self._cover_url = url
         self.cover.setPixmap(QPixmap())
         self.cover.setText("♪")
+        if getattr(self, "_lk_tuned", False):
+            self.hero_frame.update()
         if url:
             self.covers.get(url, first=True)
 
@@ -1523,6 +1646,8 @@ class PlaybackPanel(Card):
             return
         self.cover.setText("")
         self.cover.setPixmap(square(picture, self._cover_size))
+        if getattr(self, "_lk_tuned", False):
+            self.hero_frame.update()
 
     def has_cover(self) -> bool:
         return not self.cover.pixmap().isNull()
@@ -1609,6 +1734,11 @@ class PlaybackPanel(Card):
         """The queue list's height: as tall as its rows (up to QUEUE_VISIBLE_ROWS, then they
         scroll); in the player's two columns at least QUEUE_LEAST_ROWS and as tall as the
         column lets it be."""
+        if getattr(self, "_lk_tuned", False):
+            from .looks import tune as look_tune
+
+            look_tune.arranged(self)
+            return
         if not self._queue:
             return
         row_height = self.queue_list.sizeHintForRow(0)

@@ -1,7 +1,7 @@
 # Builds MusicBot.exe from launcher\Launcher.cs with the C# compiler that ships with Windows.
 #   powershell -ExecutionPolicy Bypass -File launcher\build.ps1
 # With -Client it also makes the client dist\MusicBot.exe: the token from .env and the
-# GitHub repository are sewn into it (see src\music_bot\client_exe.py):
+# GitHub repository are sewn into it (see src\music_bot\host\client_exe.py):
 #   powershell -ExecutionPolicy Bypass -File launcher\build.ps1 -Client -Repo owner/music-bot
 # (ASCII only on purpose: Windows PowerShell 5.1 misreads UTF-8 scripts without a BOM.)
 

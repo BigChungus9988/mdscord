@@ -4,7 +4,7 @@ import threading
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import version
+from ..core import version
 
 
 class UpdateChecker(QObject):

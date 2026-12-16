@@ -1,3 +1,3 @@
-from music_bot import main
+from . import main
 
 main()

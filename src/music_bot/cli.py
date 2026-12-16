@@ -7,10 +7,10 @@ import sys
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
-from .config import ConfigError, Settings, load_settings
-from .control import EXIT_CONFIG_ERROR, EXIT_OK
-from .i18n import t
-from .paths import project_root
+from .core.config import ConfigError, Settings, load_settings
+from .core.i18n import t
+from .core.paths import project_root
+from .host.control import EXIT_CONFIG_ERROR, EXIT_OK
 
 
 def _prepare_process() -> Path:
@@ -38,7 +38,7 @@ def _load_or_report() -> Settings | None:
 
 
 def _cmd_gui(args: argparse.Namespace, root: Path) -> int:
-    from .version import find_launcher
+    from .core.version import find_launcher
 
     # First, before the slow imports: MusicBot.exe exits a few seconds after it starts us.
     launcher = find_launcher()
@@ -51,7 +51,7 @@ def _cmd_bot(args: argparse.Namespace, root: Path) -> int:
     settings = _load_or_report()
     if settings is None:
         return EXIT_CONFIG_ERROR
-    from .app import run_bot
+    from .host.app import run_bot
 
     return run_bot(settings)
 
@@ -60,13 +60,13 @@ def _cmd_doctor(args: argparse.Namespace, root: Path) -> int:
     settings = _load_or_report()
     if settings is None:
         return EXIT_CONFIG_ERROR
-    from .doctor import run_doctor
+    from .host.doctor import run_doctor
 
     return EXIT_OK if run_doctor(settings) else 1
 
 
 def _cmd_pack(args: argparse.Namespace, root: Path) -> int:
-    from .pack import create_archive, default_archive_name, format_size
+    from .host.pack import create_archive, default_archive_name, format_size
 
     settings = _load_or_report()
     log_dir = settings.log_dir if settings else Path("logs")
@@ -87,7 +87,7 @@ def _cmd_pack(args: argparse.Namespace, root: Path) -> int:
 
 
 def _cmd_build_exe(args: argparse.Namespace, root: Path) -> int:
-    from . import client_exe
+    from .host import client_exe
 
     settings = _load_or_report()
     if settings is None:

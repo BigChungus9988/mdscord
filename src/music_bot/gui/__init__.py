@@ -10,10 +10,11 @@ from types import TracebackType
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication, QMainWindow, QMessageBox
 
-from .. import desktop, version
-from ..config import ConfigError, Settings, load_settings
-from ..control import Control, InstanceLock
-from ..i18n import t
+from ..core import version
+from ..core.config import ConfigError, Settings, load_settings
+from ..core.i18n import t
+from ..host import desktop
+from ..host.control import Control, InstanceLock
 from . import theme
 from .client import ClientWindow
 from .window import ASSETS, MainWindow, app_icon

@@ -29,7 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from .. import desktop, i18n
+from ..core import i18n
+from ..host import desktop
 from . import theme
 from .decor import Plate, paint_screws
 
@@ -442,6 +443,10 @@ SKIN_TITLES = {
     "bento": "Bento",
     "hifi": "Hi-Fi deck",
     "synthwave": "Synthwave",
+    "lofi": "Lo-fi",
+    "vinyl": "Record",
+    "cassette": "Cassette",
+    "sketch": "Sketchbook",
 }
 
 

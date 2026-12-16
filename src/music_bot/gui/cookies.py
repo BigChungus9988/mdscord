@@ -10,8 +10,8 @@ from PySide6.QtCore import Signal
 from PySide6.QtGui import QResizeEvent
 from PySide6.QtWidgets import QDialog, QHBoxLayout, QVBoxLayout, QWidget
 
-from .. import dpapi, youtube_cookies
-from ..i18n import t
+from ..core.i18n import t
+from ..host import dpapi, youtube_cookies
 from .widgets import ResultLabel, button, label
 
 

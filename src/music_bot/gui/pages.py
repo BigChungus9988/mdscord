@@ -16,9 +16,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..doctor import CheckResult
-from ..i18n import t
-from ..runner import Severity
+from ..core.i18n import t
+from ..host.doctor import CheckResult
+from ..host.runner import Severity
 from . import icons, theme
 from .cookies import CookiesBox
 from .library import LibraryCard

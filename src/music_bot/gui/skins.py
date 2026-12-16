@@ -29,6 +29,9 @@ class Skin:
     status_tags: tuple[str, str] | None = None
     # What the player look draws in this skin's style (see DECOR).
     decor: frozenset[str] = frozenset()
+    # A painted look for the client window (see gui/looks): drawn as its mockup, with its own
+    # fonts and art. The colors above still serve the dialogs, menus and the main window.
+    look: str | None = None
 
 
 # The extras a skin's player look can ask for:
@@ -504,6 +507,84 @@ QComboBox#channelPick::down-arrow { image: none; width: 0px; }
     decor=frozenset({"upper", "bars", "no_chip", "sunset", "zero", "mark"}),
 )
 
+
+def _look_colors(main: str, card: str, text: str, muted: str, line: str, *, dark: bool) -> dict:
+    """The colors a painted look gives the rest of the program (dialogs, menus, tooltips)."""
+    from PySide6.QtGui import QColor
+
+    def mix(one: str, other: str, share: float) -> str:
+        a, b = QColor(one), QColor(other)
+        return QColor(
+            round(a.red() * share + b.red() * (1 - share)),
+            round(a.green() * share + b.green() * (1 - share)),
+            round(a.blue() * share + b.blue() * (1 - share)),
+        ).name()
+
+    return {
+        "sidebar": main,
+        "main": main,
+        "card": card,
+        "input": mix(card, main, 0.6) if dark else "#ffffff",
+        "button": mix(text, card, 0.08),
+        "buttonHover": mix(text, card, 0.14),
+        "buttonPressed": mix(text, card, 0.2),
+        "buttonChecked": mix(text, card, 0.18),
+        "border": line,
+        "text": text,
+        "muted": muted,
+        "navHover": mix(text, main, 0.06),
+        "rowHover": mix(text, card, 0.06),
+    }
+
+
+# The painted looks (gui/looks): the client window as its mockup.
+_LOOK_STYLE = """
+QWidget#root, QWidget#page { background: transparent; }
+QFrame#card { background: transparent; border: none; }
+QListWidget#queue { background: transparent; border: none; }
+"""
+
+_LOFI = Skin(
+    "Lo-fi",
+    dark=True,
+    accent="#ffad5c",
+    colors=_look_colors("#1a1724", "#25212f", "#f7eee6", "#b8abb9", "#3a3347", dark=True)
+    | {"onAccent": "#1a1724"},
+    style=_LOOK_STYLE,
+    tagline="lo-fi radio · discord",
+    look="lofi",
+)
+
+_VINYL = Skin(
+    "Record",
+    dark=False,
+    accent="#e0452b",
+    colors=_look_colors("#efe6d6", "#fbf6ec", "#1d1b18", "#6f675b", "#d9cdb8", dark=False),
+    style=_LOOK_STYLE,
+    tagline="RECORDS · DISCORD",
+    look="vinyl",
+)
+
+_CASSETTE = Skin(
+    "Cassette",
+    dark=False,
+    accent="#f0765a",
+    colors=_look_colors("#f2eadf", "#fffdf8", "#2a2640", "#6c6680", "#e2d9cc", dark=False),
+    style=_LOOK_STYLE,
+    tagline="mixtape · discord",
+    look="cassette",
+)
+
+_SKETCH = Skin(
+    "Sketchbook",
+    dark=False,
+    accent="#2f5bd3",
+    colors=_look_colors("#faf7f0", "#fffdf6", "#2d2d35", "#6b6b78", "#dedad0", dark=False),
+    style=_LOOK_STYLE,
+    tagline="sketchbook · discord",
+    look="sketch",
+)
+
 # The skins in the order the picker lists them; None is the usual look.
 SKINS: dict[str, Skin | None] = {
     STANDARD: None,
@@ -512,6 +593,10 @@ SKINS: dict[str, Skin | None] = {
     "bento": _BENTO,
     "hifi": _HIFI,
     "synthwave": _SYNTH,
+    "lofi": _LOFI,
+    "vinyl": _VINYL,
+    "cassette": _CASSETTE,
+    "sketch": _SKETCH,
 }
 TITLES: dict[str, str] = {
     name: (skin.title if skin is not None else "Standard") for name, skin in SKINS.items()

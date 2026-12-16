@@ -28,15 +28,24 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from .. import desktop, i18n, version, youtube_cookies
-from ..config import ConfigError, Settings, load_settings
-from ..control import EXIT_ALREADY_RUNNING, EXIT_CONFIG_ERROR, EXIT_LOGIN_FAILED, EXIT_OK, Control
-from ..envfile import update_env_file
-from ..hosting import View, clean_name
-from ..i18n import t
-from ..runner import BotRunner, Event, Finished, LogLine, Online, Phase, PhaseChanged
-from . import theme
+from ..core import i18n, version
+from ..core.config import ConfigError, Settings, load_settings
+from ..core.envfile import update_env_file
+from ..core.i18n import t
+from ..host import desktop, youtube_cookies
+from ..host.control import (
+    EXIT_ALREADY_RUNNING,
+    EXIT_CONFIG_ERROR,
+    EXIT_LOGIN_FAILED,
+    EXIT_OK,
+    Control,
+)
+from ..host.hosting import View, clean_name
+from ..host.runner import BotRunner, Event, Finished, LogLine, Online, Phase, PhaseChanged
+from . import looks, theme
 from .cookies import CookiesDialog, cookies_failed_text, saved_cookies_state
+from .experimental import switch as experiment
+from .experimental.switch import ExperimentBox
 from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .library import LibraryCard
@@ -132,6 +141,7 @@ class ClientWindow(QMainWindow):
             theme.apply(theme.ASSETS, loaded.theme, loaded.accent, loaded.skin)
             theme.set_layout(loaded.layout)
             theme.set_animation(loaded.animation)
+            experiment.set_enabled(loaded.experimental)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "client", lambda: getattr(self, "_scroll", None))
         self._fit.apply(resize=True)
@@ -223,6 +233,7 @@ class ClientWindow(QMainWindow):
         card.body.addWidget(self.host_line)
         self.host_line.hide()  # shown when it has something to say
         cards.addWidget(card)
+        self._status_card = card
 
         self.playback = PlaybackPanel(
             self.root_dir / self._log_dir,
@@ -272,6 +283,7 @@ class ClientWindow(QMainWindow):
         self.check_update_button.clicked.connect(self.check_for_update)
         version_card.body.addWidget(self.check_update_button, alignment=Qt.AlignmentFlag.AlignLeft)
         version_card.body.addStretch(1)
+        self._help_card, self._version_card = help_card, version_card
         if self.playback.wide:
             # Side by side under the wide player; one under the other in a narrow window.
             bottom = QHBoxLayout()
@@ -282,6 +294,12 @@ class ClientWindow(QMainWindow):
         else:
             cards.addWidget(help_card)
             cards.addWidget(version_card)
+        # The experimental version (absurd controls, see experimental/): at the bottom of the page.
+        self.experiment_box = ExperimentBox()
+        self.experiment_box.toggled.connect(self.set_experimental)
+        self.experiment_box.lab_requested.connect(lambda: self.playback.experiment.open_lab())
+        cards.addWidget(self.experiment_box)
+        if not self.playback.wide:
             cards.addStretch(1)
         self._show_version()
 
@@ -302,6 +320,16 @@ class ClientWindow(QMainWindow):
         footer.addWidget(leave)
         layout.addLayout(footer)
         self.setCentralWidget(root)
+        if self.playback.player and looks.current() is not None:
+            # The skin's look draws the window as its mockup: everything gets its place there.
+            from .looks import tune as look_tune
+
+            self.playback.library_card = self.library
+            look_tune.client(self)
+        elif looks.current() is not None:
+            from .looks import tune as look_tune
+
+            look_tune.classic(self)
 
     def _build_tray(self) -> QSystemTrayIcon | None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -458,6 +486,15 @@ class ClientWindow(QMainWindow):
         )
         self._redraw_look()
         self._fit.apply(resize=True)
+
+    def set_experimental(self, on: bool) -> None:
+        """Turn the experimental version on or off now, and remember it in .env."""
+        experiment.set_enabled(on)
+        update_env_file(
+            self.root_dir / ".env",
+            {"EXPERIMENTAL": "true" if on else None},
+            example_path=self.root_dir / ".env.example",
+        )
 
     def set_animation(self, on: bool) -> None:
         """Let the skin's picture move or keep it still, and remember it in .env."""

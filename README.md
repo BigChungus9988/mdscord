@@ -131,6 +131,33 @@ It is saved as `LAYOUT` in `.env`. In both player views the bot's state on the B
 line across the top, with "Check" and "Start bot" beside it. While the volume slider is dragged,
 the bot hears the new level as it moves.
 
+### Experimental version
+
+The **Experimental version** box at the bottom of the window (under the cards in the client
+window, under the menu in the main window) swaps in absurd but fun controls. It is off by
+default; untick it and everything is as before. It is saved as `EXPERIMENTAL=true` in `.env`.
+
+- **Odd ways to set the volume**: click the volume level beside the volume control (or the 🧪
+  under the box) to open a small window with fourteen of them, in two rows of tabs:
+  - toys: a roulette wheel, a catapult (pull the stone back; the wind changes each time), seven
+    bit switches (1011010 is 90), a rotary phone dial (a pause after the last digit sends the
+    number), a spirit level (shake that window or the main one and the bubble rolls) and a snake
+    (each piece is 5%; a wall or its own tail means silence);
+  - games: a shooting gallery (the target you hit is the volume), two dice (their sum times 8),
+    a slot machine (the first two reels are the number; 🍋 −10, ⭐ +10, 💎 is 100), scales (put
+    weights on the pan) and a shopkeeper who haggles over every percent (quieter is free);
+  - torments: a captcha (louder levels get harder sums), the volume written out in words with a
+    spelling check, and an installer that "installs" the new level with a progress bar that
+    lies about the time left and sometimes rolls back (a few seconds in fact).
+- **Runaway Next**: the Next button jumps away from the mouse with a speech bubble. After six
+  escapes it gets tired and lets itself be pressed for a few seconds; it walks home when left
+  alone.
+- **Chewing-gum track bar**: dragging the track bar stretches a strand of gum; the point moves
+  only part of the way and the gum springs back when let go.
+
+For your ears the volume never jumps up there: louder goes up smoothly, at most 30% a second, while
+quieter is at once. The usual volume slider and all other buttons keep working.
+
 ### Client MusicBot.exe
 
 The code lives in a public GitHub repository, and the others get a single file. On the first start
@@ -259,7 +286,7 @@ them again there.
 - Slash command descriptions follow each person's Discord app language (Ukrainian and Russian have
   translations; others see English).
 - The terminal commands (`music-bot --help` and so on) are in English.
-- Translations live in `src/music_bot/locales.py`, keyed by the English text.
+- Translations live in `src/music_bot/core/locales.py`, keyed by the English text.
   `tests/test_i18n.py` checks that every text has every translation.
 
 ## Bot commands in Discord
@@ -379,16 +406,13 @@ uv run basedpyright     # type check
 | Module | What it has |
 |---|---|
 | `launcher/Launcher.cs` | `MusicBot.exe`: uv, `uv sync`, starting the window; client mode that downloads the code from GitHub |
-| `client_exe.py` | Writes the token and the repository to the end of the client `MusicBot.exe` |
-| `hosting.py` | Who hosts the bot: the service message in Discord, marks, handing the bot over |
-| `remote.py` | Requests from the window to the bot on the same computer (play, search, queue, seek, volume) |
-| `i18n.py`, `locales.py` | `t()` and the Ukrainian and Russian translations |
-| `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme, `skins.py`, the sidebar (`side.py`), drawn parts (`decor.py`) and icons (`icons.py`) |
-| `runner.py`, `supervisor.py` | The bot process for the window: yt-dlp updates, restart after a crash |
-| `control.py`, `winjob.py` | Locks against running twice, stopping, the bot doesn't outlive the window |
-| `token_setup.py`, `envfile.py` | Token check, invite link, writing `.env` |
-| `doctor.py`, `pack.py`, `desktop.py` | Self-check, archive, shortcuts and small Windows things |
-| `app.py`, `bot.py`, `cog.py` | The bot process, the Discord client, the "Hosted by" status, slash commands |
-| `player.py`, `queue.py` | A server's player: playback, prefetch, repeat, played-tracks history, leaving by itself |
-| `sources.py`, `tracks.py`, `ui.py` | Finding tracks with yt-dlp, messages and buttons |
-| `config.py` | Settings from `.env` |
+| `src/music_bot/cli.py` | The `music-bot` command |
+| `core/` | The groundwork: settings from `.env` (`config.py`, `envfile.py`), `t()` and the translations (`i18n.py`, `locales.py`), versions and updates (`version.py`), paths |
+| `music/` | The Discord side: the client (`bot.py`), slash commands (`cog.py`), a server's player and queue (`player.py`, `queue.py`), finding tracks with yt-dlp (`sources.py`, `tracks.py`), messages and buttons (`ui.py`), voice encryption checks (`voice.py`) |
+| `host/` | Running it on this computer: the bot process (`app.py`, `runner.py`, `supervisor.py`), who hosts the bot (`hosting.py`), requests from the window (`remote.py`), locks (`control.py`, `winjob.py`), token and cookies (`token_setup.py`, `youtube_cookies.py`, `dpapi.py`), the client exe (`client_exe.py`), self-check, archive, shortcuts (`doctor.py`, `pack.py`, `desktop.py`) and the recent tracks (`library.py`) |
+| `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme, `skins.py`, the sidebar (`side.py`), drawn parts (`decor.py`), icons (`icons.py`) and the skins' player looks (`looks/`) |
+| `gui/experimental/` | The experimental version: the box, the runaway button and the gum bar (`switch.py`), the window of odd volume controls (`lab.py`) and the controls themselves (`toys.py`, `games.py`, `torments.py`) |
+| `assets/` | Fonts, skin pictures and icons |
+
+Every folder holds well under 100 files, so the code can also be uploaded to GitHub through the
+website, which takes at most 100 files at a time: upload `src/music_bot` folder by folder.
