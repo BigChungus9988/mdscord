@@ -1,0 +1,76 @@
+[project]
+name = "music-bot"
+version = "0.2.17"
+description = "Discord music bot: plays music from YouTube and other sites in voice channels"
+readme = "README.md"
+# Python 3.14 exactly: the copy on GitHub may lack .python-version (uploads through the website
+# leave out files that start with a dot), and uv would then pick the newest Python.
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "discord-py[voice]>=2.7.1",
+    # davey 0.2 changed when the voice encryption (DAVE) key takes effect, and discord.py 2.7.1
+    # does not do the new step: the bot then shows as speaking, but nobody hears it.
+    "davey>=0.1.7,<0.2",
+    "imageio-ffmpeg>=0.8.1",
+    "pydantic-settings>=2.16",
+    "pyside6-essentials>=6.12",
+    "yt-dlp[default,deno]>=2026.10.26",
+]
+
+[project.scripts]
+music-bot = "music_bot:main"
+
+[build-system]
+requires = ["uv_build>=0.11.15,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.40",
+    "pytest>=9.2",
+    "pytest-asyncio>=1.4",
+    "ruff>=0.17",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+# Pillow drawings that make the skins' pictures; kept as they were drawn, not linted.
+extend-exclude = ["tools/skin_art"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "B", "UP", "SIM", "C4", "PIE", "RET",
+    "RUF", "ASYNC", "LOG", "G", "PT",
+]
+ignore = [
+    # Russian text in strings and comments is intentional.
+    "RUF001", "RUF002", "RUF003",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests poll fake objects that have nothing to await.
+"tests/**" = ["ASYNC109", "ASYNC110"]
+# Qt names its event handlers in camelCase (paintEvent, closeEvent).
+"src/music_bot/gui/**" = ["N802"]
+# Translations are one text per line, however long.
+"src/music_bot/core/locales.py" = ["E501"]
+# The skins' style rules and texts read better on one line each.
+"src/music_bot/gui/skins.py" = ["E501"]
+# The drawn skins name a drawing's width and height W and H, as the mockups do,
+# beside w for the widget itself.
+"src/music_bot/gui/looks/**" = ["N803", "N806"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+filterwarnings = [
+    # discord.utils.escape_markdown calls re.sub the old way; harmless.
+    "ignore:'count' is passed as positional argument:DeprecationWarning",
+]
+
+[tool.basedpyright]
+pythonVersion = "3.14"
+typeCheckingMode = "standard"
+include = ["src", "tests"]
