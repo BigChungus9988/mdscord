@@ -138,7 +138,7 @@ window, under the menu in the main window) swaps in absurd but fun controls. It 
 default; untick it and everything is as before. It is saved as `EXPERIMENTAL=true` in `.env`.
 
 - **Odd ways to set the volume**: click the volume level beside the volume control (or the 🧪
-  under the box) to open a small window with fourteen of them, in two rows of tabs:
+  under the box) to open a small window with twenty-one of them, in three rows of tabs:
   - toys: a roulette wheel, a catapult (pull the stone back; the wind changes each time), seven
     bit switches (1011010 is 90), a rotary phone dial (a pause after the last digit sends the
     number), a spirit level (shake that window or the main one and the bubble rolls) and a snake
@@ -148,10 +148,29 @@ default; untick it and everything is as before. It is saved as `EXPERIMENTAL=tru
     weights on the pan) and a shopkeeper who haggles over every percent (quieter is free);
   - torments: a captcha (louder levels get harder sums), the volume written out in words with a
     spelling check, and an installer that "installs" the new level with a progress bar that
-    lies about the time left and sometimes rolls back (a few seconds in fact).
+    lies about the time left and sometimes rolls back (a few seconds in fact);
+  - a volume exchange: the volume is a share on a made-up market (a candle chart, an order
+    book, a tape of deals). Buy a lot and it gets louder, sell one and it gets quieter; every
+    deal takes 2%, the news moves the price ("the neighbour downstairs is unhappy"), an expert
+    is always wrong, and a debt with nothing to cover it ends in a margin call that sells all
+    the volume. The money exists only in that window;
+  - a volume farm: plant seeds in four beds (a quiet radish gives 10–30%, a carrot 40–60%, a
+    loud pumpkin 70–100%), water them (dry soil stops the growth) and harvest the volume once
+    ripe, about 40 seconds of watered growth later. The beds keep growing while that window is
+    closed, and a ripe crop left for a minute rots;
+  - plainly awkward controls: a + and a − in opposite corners that swap places after every
+    press, a slider that swings by itself until Stop is pressed, and a slider that wanders
+    under the rest of the window with a "drag here" hint sitting right on its knob, a helper
+    who pops up over the slider at every touch to offer help (and still does after "don't show
+    again"), and a hundred boxes to tick, the volume being how many are ticked (no "tick all").
+
+  The ☆ beside the level marks the open way as the main one (★): its tab moves first and the
+  window always opens on it. It is saved as `EXPERIMENT_FAVORITE` in `.env`. The odd ways work
+  with no music too: while the bot is not running on this computer, the level they pick is kept
+  (⏳ beside it) and sent, the same careful way, as soon as the bot starts.
 - **Runaway Next**: the Next button jumps away from the mouse with a speech bubble. After six
   escapes it gets tired and lets itself be pressed for a few seconds; it walks home when left
-  alone.
+  alone. With nothing playing it still runs, and only says there is nothing to skip.
 - **Chewing-gum track bar**: dragging the track bar stretches a strand of gum; the point moves
   only part of the way and the gum springs back when let go.
 
@@ -411,7 +430,7 @@ uv run basedpyright     # type check
 | `music/` | The Discord side: the client (`bot.py`), slash commands (`cog.py`), a server's player and queue (`player.py`, `queue.py`), finding tracks with yt-dlp (`sources.py`, `tracks.py`), messages and buttons (`ui.py`), voice encryption checks (`voice.py`) |
 | `host/` | Running it on this computer: the bot process (`app.py`, `runner.py`, `supervisor.py`), who hosts the bot (`hosting.py`), requests from the window (`remote.py`), locks (`control.py`, `winjob.py`), token and cookies (`token_setup.py`, `youtube_cookies.py`, `dpapi.py`), the client exe (`client_exe.py`), self-check, archive, shortcuts (`doctor.py`, `pack.py`, `desktop.py`) and the recent tracks (`library.py`) |
 | `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme, `skins.py`, the sidebar (`side.py`), drawn parts (`decor.py`), icons (`icons.py`) and the skins' player looks (`looks/`) |
-| `gui/experimental/` | The experimental version: the box, the runaway button and the gum bar (`switch.py`), the window of odd volume controls (`lab.py`) and the controls themselves (`toys.py`, `games.py`, `torments.py`) |
+| `gui/experimental/` | The experimental version: the box, the runaway button and the gum bar (`switch.py`), the window of odd volume controls (`lab.py`) and the controls themselves (`toys.py`, `games.py`, `torments.py`, `exchange.py`, `farm.py`, `awkward.py`) |
 | `assets/` | Fonts, skin pictures and icons |
 
 Every folder holds well under 100 files, so the code can also be uploaded to GitHub through the

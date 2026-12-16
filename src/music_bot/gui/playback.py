@@ -562,6 +562,8 @@ class PlaybackPanel(Card):
         self._timer.start(POLL_MS)
         # The experimental odd volume controls reach a louder level slowly (experimental/switch.py).
         self._ramp_target: int | None = None
+        # A level picked there while the bot can't be reached; sent once it can.
+        self._offline_volume: int | None = None
         self._ramp = QTimer(self)
         self._ramp.setInterval(experiment.RAMP_MS)
         self._ramp.timeout.connect(self._ramp_on)
@@ -1342,15 +1344,32 @@ class PlaybackPanel(Card):
     def experiment_volume(self, value: int) -> bool:
         """Set the volume from the experimental lab: down at once, up step by step.
 
-        False if the bot can't be reached from here now.
+        False if the bot can't be reached from here now: the level is kept and sent (the
+        same careful way) once it can.
         """
+        value = max(0, min(100, int(value)))
         if not self.volume_ready:
+            self._offline_volume = value
+            self._ramp_target = None
+            self._ramp.stop()
+            self.volume.show_value(value)
+            self.volume_label.setText(self._volume_text(value))
             return False
-        self._ramp_target = max(0, min(100, int(value)))
+        self._offline_volume = None
+        self._ramp_target = value
         self._ramp_on()
         if self._ramp_target is not None:
             self._ramp.start()
         return True
+
+    @property
+    def offline_volume(self) -> int | None:
+        """The lab's level waiting for the bot (None: nothing waits)."""
+        return self._offline_volume
+
+    def forget_offline_volume(self) -> None:
+        self._offline_volume = None
+        self._show()
 
     @property
     def ramping(self) -> bool:
@@ -1464,7 +1483,15 @@ class PlaybackPanel(Card):
         has_previous = state is not None and state.has_previous
         self.previous.setEnabled(ready and has_previous and not controls_busy)
         self.volume.setEnabled(ready)
-        if state is not None:
+        waiting = self._offline_volume
+        if ready and state is not None and waiting is not None:
+            # start from the bot's own level, then go there step by step
+            self.volume.show_value(state.volume)
+            self.experiment_volume(waiting)
+        elif waiting is not None:
+            self.volume.show_value(waiting)
+            self.volume_label.setText(self._volume_text(waiting))
+        elif state is not None:
             volume = self._shown_volume(state)
             self.volume.show_value(volume)
             if not self.volume.dragging:

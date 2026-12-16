@@ -1,4 +1,4 @@
-"""The odd volume window of the experimental version: fourteen absurd ways to set the volume.
+"""The odd volume window of the experimental version: twenty-one absurd ways to set the volume.
 
 A small window of its own (it can be dragged and shaken, which the spirit level needs), with
 one tab per gadget. Each gadget only says what level it wants (`wanted`); the playback card
@@ -38,6 +38,10 @@ from PySide6.QtWidgets import (
 
 from ...core.i18n import t
 from .. import theme
+from . import switch
+from .awkward import Checkboxes, Helper, HideAndSeek, Pendulum, PlusMinus
+from .exchange import Exchange
+from .farm import Farm
 from .gadget import GADGET_H, GADGET_W, REFRESH_MS, Gadget
 from .games import Dice, Gallery, Haggle, Scales, Slots
 from .torments import Captcha, Installer, Words
@@ -64,8 +68,15 @@ GADGETS: tuple[tuple[str, str], ...] = (
     ("haggle", "🧔"),
     ("words", "✍"),
     ("installer", "💿"),
+    ("exchange", "📈"),
+    ("farm", "🌾"),
+    ("plusminus", "➕"),
+    ("pendulum", "🕰"),
+    ("hide", "🙈"),
+    ("helper", "🙋"),
+    ("boxes", "☑"),
 )
-TAB_COLUMNS = 7  # the tabs come in two rows
+TAB_COLUMNS = 7  # the tabs come in three rows
 # The tab last opened (kept while the program runs).
 _last_tab = "roulette"
 
@@ -86,8 +97,33 @@ def gadget_title(name: str) -> str:
         "haggle": t("Haggling"),
         "words": t("In words"),
         "installer": t("Installer"),
+        "exchange": t("Exchange"),
+        "farm": t("Farm"),
+        "plusminus": t("Plus and minus"),
+        "pendulum": t("Pendulum"),
+        "hide": t("Hide and seek"),
+        "helper": t("Helper"),
+        "boxes": t("Checkboxes"),
     }
     return titles[name]
+
+
+def main_gadget() -> str | None:
+    """The odd way marked with a star, if it is one of the lab's."""
+    name = switch.favorite()
+    return name if name in {gadget for gadget, _ in GADGETS} else None
+
+
+def favorite_title() -> str:
+    name = main_gadget()
+    return gadget_title(name) if name else ""
+
+
+def tab_order() -> list[str]:
+    """The tabs in their places: the starred one first, the others as in GADGETS."""
+    names = [name for name, _ in GADGETS]
+    main = main_gadget()
+    return [main, *(name for name in names if name != main)] if main else names
 
 
 def make_gadget(name: str) -> Gadget:
@@ -106,6 +142,13 @@ def make_gadget(name: str) -> Gadget:
         "haggle": Haggle,
         "words": Words,
         "installer": Installer,
+        "exchange": Exchange,
+        "farm": Farm,
+        "plusminus": PlusMinus,
+        "pendulum": Pendulum,
+        "hide": HideAndSeek,
+        "helper": Helper,
+        "boxes": Checkboxes,
     }
     return kinds[name]()
 
@@ -122,6 +165,7 @@ class VolumeLab(QWidget):
         self.setWindowTitle("🧪")
         self._drag: QPoint | None = None
         self._window_pos: QPoint | None = None
+        self._told_waiting = False
         self._style()
 
         layout = QVBoxLayout(self)
@@ -132,6 +176,13 @@ class VolumeLab(QWidget):
         self.title = QLabel("🧪")  # no name: only the flask and the level
         self.title.setObjectName("labTitle")
         head.addWidget(self.title, stretch=1)
+        self.star = QPushButton()
+        self.star.setObjectName("labStar")
+        self.star.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.star.setFixedSize(34, 34)
+        self.star.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.star.clicked.connect(self._toggle_star)
+        head.addWidget(self.star)
         self.level_label = QLabel()
         self.level_label.setObjectName("labLevel")
         self.level_label.setToolTip(t("The bot's volume now"))
@@ -147,25 +198,26 @@ class VolumeLab(QWidget):
 
         tabs = QGridLayout()
         tabs.setSpacing(2)
+        self._grid = tabs
         self.tabs = QButtonGroup(self)
         self.tabs.setExclusive(True)
         self.stack = QStackedWidget()
         self.stack.setFixedSize(GADGET_W, GADGET_H)
         self.gadgets: dict[str, Gadget] = {}
-        for index, (name, icon) in enumerate(GADGETS):
-            tab = QPushButton(f"{icon}\n{gadget_title(name)}")
+        for index, (name, _icon) in enumerate(GADGETS):
+            tab = QPushButton()
             tab.setObjectName("labTab")
             tab.setCheckable(True)
             tab.setCursor(Qt.CursorShape.PointingHandCursor)
             tab.setFixedSize((GADGET_W - 2 * (TAB_COLUMNS - 1)) // TAB_COLUMNS, 46)
             tab.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             self.tabs.addButton(tab, index)
-            tabs.addWidget(tab, *divmod(index, TAB_COLUMNS))
             gadget = make_gadget(name)
             gadget.wanted.connect(self._wanted)
             gadget.said.connect(self._say)
             self.gadgets[name] = gadget
             self.stack.addWidget(gadget)
+        self._place_tabs()
         layout.addLayout(tabs)
         layout.addWidget(self.stack)
         self.status = QLabel()
@@ -186,10 +238,50 @@ class VolumeLab(QWidget):
         self._main = panel.window()
         self._main.installEventFilter(self)
         self._window_pos = self._main.pos()
+        switch.state.favorite_changed.connect(self._favorite_changed)
         self._show_level()
-        self.open(_last_tab)
+        self.open(main_gadget() or _last_tab)  # the starred way is the main one: it opens first
         self._fit_tabs()
         self.adjustSize()
+
+    def _place_tabs(self) -> None:
+        """Put the tabs in tab_order(); the starred one gets a ★."""
+        names = [name for name, _ in GADGETS]
+        icons = dict(GADGETS)
+        main = main_gadget()
+        for place, name in enumerate(tab_order()):
+            tab = self.tabs.button(names.index(name))
+            if tab is None:
+                continue
+            star = "★ " if name == main else ""
+            tab.setText(f"{star}{icons[name]}\n{gadget_title(name)}")
+            self._grid.removeWidget(tab)
+            self._grid.addWidget(tab, *divmod(place, TAB_COLUMNS))
+
+    def _toggle_star(self) -> None:
+        name = self.current_name()
+        switch.set_favorite("" if switch.favorite() == name else name)
+
+    def _favorite_changed(self, _name: str) -> None:
+        if not shiboken6.isValid(self):
+            return
+        self._place_tabs()
+        self._show_star()
+        main = main_gadget()
+        if main:
+            self._say(
+                t("★ {name} is now the main way: this window opens on it.", name=gadget_title(main))
+            )
+        else:
+            self._say(t("No main way now: this window opens on the last one."))
+
+    def _show_star(self) -> None:
+        if self.current_name() == main_gadget():
+            self.star.setText("★")
+            self.star.setToolTip(t("The main way. Press to take the star off"))
+        else:
+            self.star.setText("☆")
+            self.star.setToolTip(t("Make it the main way: this window will open on it"))
 
     def _fit_tabs(self) -> None:
         """Make a tab's title smaller when it does not fit (a wide skin font, a long word)."""
@@ -226,6 +318,11 @@ class VolumeLab(QWidget):
                 background: transparent; color: {theme.MUTED}; border: none; font-size: 16px;
             }}
             QPushButton#labClose:hover {{ color: {theme.TEXT}; }}
+            QPushButton#labStar {{
+                background: transparent; color: {theme.AMBER}; border: none; font-size: 22px;
+                padding: 0px;
+            }}
+            QPushButton#labStar:hover {{ color: {accent}; }}
             QPushButton#labAction {{
                 background: {accent}; color: #ffffff; border: none; border-radius: 10px;
                 font-size: 15px; font-weight: 700; padding: 8px 16px;
@@ -234,6 +331,9 @@ class VolumeLab(QWidget):
             QPushButton#labPlain {{
                 background: transparent; color: {theme.MUTED}; border: 1px solid {theme.BORDER};
                 border-radius: 10px; font-size: 13px; padding: 6px 14px;
+            }}
+            QPushButton#labPlain:checked {{
+                border: 2px solid {accent}; color: {theme.TEXT}; font-weight: 700;
             }}
             QLineEdit {{
                 background: {theme.BG_INPUT}; color: {theme.TEXT}; border: 1px solid {theme.BORDER};
@@ -249,6 +349,9 @@ class VolumeLab(QWidget):
         assert isinstance(widget, Gadget)
         return widget
 
+    def current_name(self) -> str:
+        return GADGETS[max(0, self.stack.currentIndex())][0]
+
     def open(self, name: str) -> Gadget:
         global _last_tab
         names = [gadget for gadget, _ in GADGETS]
@@ -263,6 +366,7 @@ class VolumeLab(QWidget):
         _last_tab = names[index]
         gadget.show_volume(self._level())
         self.status.setText(gadget.hint())
+        self._show_star()
         gadget.started()
         return gadget
 
@@ -272,22 +376,35 @@ class VolumeLab(QWidget):
     # the volume
 
     def _level(self) -> int:
-        return self.panel.volume.value()
+        waiting = self.panel.offline_volume
+        return waiting if waiting is not None else self.panel.volume.value()
 
     def _show_level(self) -> None:
         if not shiboken6.isValid(self.panel):
             return
+        tip = t("The bot's volume now")
         if self.panel.volume_ready:
-            self.level_label.setText(f"{self._level()}%{' ↑' if self.panel.ramping else ''}")
+            text = f"{self._level()}%{' ↑' if self.panel.ramping else ''}"
+        elif self.panel.offline_volume is not None:
+            text = f"{self._level()}% ⏳"
+            tip = t("Waits for the bot: it gets this level as soon as it runs on this computer.")
         else:
-            self.level_label.setText("—")
+            text = "—"
+        self.level_label.setText(text)
+        self.level_label.setToolTip(tip)
         gadget = self.current()
         if gadget.volume != self._level():
             gadget.show_volume(self._level())
 
     def _wanted(self, value: int) -> None:
-        if not self.panel.experiment_volume(value):
-            self._say(t("Start the music first: these set the volume of the bot playing here."))
+        if not self.panel.experiment_volume(value) and not self._told_waiting:
+            self._told_waiting = True  # once; then the ⏳ next to the level says it
+            self._say(
+                t(
+                    "Saved {value}%: the bot gets it as soon as it runs on this computer.",
+                    value=self._level(),
+                )
+            )
         self._show_level()
 
     def _say(self, text: str) -> None:

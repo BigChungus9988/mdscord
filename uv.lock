@@ -502,7 +502,7 @@ wheels = [
 
 [[package]]
 name = "music-bot"
-version = "0.2.15"
+version = "0.2.18"
 source = { editable = "." }
 dependencies = [
     { name = "davey" },

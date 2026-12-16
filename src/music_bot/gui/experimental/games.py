@@ -19,6 +19,8 @@ from PySide6.QtGui import (
     QPainterPath,
     QPaintEvent,
     QPen,
+    QPolygonF,
+    QRadialGradient,
 )
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -336,9 +338,12 @@ def slot_value(tens: int, units: int, bonus: str) -> int:
 
 class Slots(Gadget):
     NAME = "slots"
-    REEL_W = 74.0
-    REEL_H = 104.0
-    TOP = 46.0
+    BODY = QRectF(40, 12, 300, 204)
+    REEL_W = 78.0
+    REEL_H = 100.0
+    TOP = 48.0
+    PIVOT = QPointF(360, 120)  # where the lever turns
+    ARM = 80.0
 
     def __init__(self, seed: int | None = None) -> None:
         super().__init__()
@@ -357,10 +362,19 @@ class Slots(Gadget):
         return t("Pull the lever. The first two reels are the number; 🍋 −10, ⭐ +10, 💎 is 100.")
 
     def _reel_left(self, index: int) -> float:
-        return 58 + index * (self.REEL_W + 10)
+        reels = 3 * self.REEL_W + 2 * 10
+        return self.BODY.center().x() - reels / 2 + index * (self.REEL_W + 10)
 
     def lever_rect(self) -> QRectF:
-        return QRectF(340, 20, 70, 190)
+        return QRectF(self.BODY.right(), 14, GADGET_W - self.BODY.right(), 202)
+
+    def knob(self) -> QPointF:
+        """The lever's red ball: up at rest, down when pulled."""
+        angle = math.radians(15 + 150 * self.lever)
+        return QPointF(
+            self.PIVOT.x() + self.ARM * math.sin(angle),
+            self.PIVOT.y() - self.ARM * math.cos(angle),
+        )
 
     @property
     def spinning(self) -> bool:
@@ -437,50 +451,125 @@ class Slots(Gadget):
     def paintEvent(self, event: QPaintEvent) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        body = QRectF(36, 12, 290, 200)
+        body = self.BODY
+        # the machine
         p.setBrush(QColor(theme.RED))
         p.setPen(QPen(QColor("#7a1d1d"), 3))
         p.drawRoundedRect(body, 22, 22)
+        # the lever: a box on the right side, an arm turning around its pin, a red ball
+        p.setBrush(QColor("#8a8a8a"))
+        p.setPen(QPen(QColor("#4a4a4a"), 2))
+        p.drawRoundedRect(QRectF(body.right() - 4, self.PIVOT.y() - 24, 32, 48), 8, 8)
+        knob = self.knob()
+        p.setPen(QPen(QColor("#c8c8c8"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.drawLine(self.PIVOT, knob)
+        p.setBrush(QColor("#4a4a4a"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(self.PIVOT, 6, 6)
+        ball = QRadialGradient(knob - QPointF(4, 4), 16)
+        ball.setColorAt(0, QColor("#ff8a80"))
+        ball.setColorAt(1, QColor("#c62828"))
+        p.setBrush(QBrush(ball))
+        p.setPen(QPen(QColor("#7a1d1d"), 1.5))
+        p.drawEllipse(knob, 14, 14)
         p.setPen(QColor("#ffe082"))
-        p.setFont(pixel_font(self, 15, QFont.Weight.Black))
+        p.setFont(pixel_font(self, 16, QFont.Weight.Black))
         p.drawText(
-            QRectF(body.left(), 16, body.width(), 24), Qt.AlignmentFlag.AlignCenter, "★ 777 ★"
+            QRectF(body.left(), body.top() + 6, body.width(), 26),
+            Qt.AlignmentFlag.AlignCenter,
+            "7 7 7",
         )
+        window = QRectF(
+            self._reel_left(0) - 8, self.TOP - 8, 3 * self.REEL_W + 2 * 10 + 16, self.REEL_H + 16
+        )
+        p.setBrush(QColor("#2a0d0d"))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawRoundedRect(window, 12, 12)
         for index in range(3):
             reel = QRectF(self._reel_left(index), self.TOP, self.REEL_W, self.REEL_H)
             gradient = QLinearGradient(reel.topLeft(), reel.bottomLeft())
-            gradient.setColorAt(0, QColor("#cfcfcf"))
+            gradient.setColorAt(0, QColor("#bdbdbd"))
             gradient.setColorAt(0.5, QColor("#ffffff"))
-            gradient.setColorAt(1, QColor("#cfcfcf"))
+            gradient.setColorAt(1, QColor("#bdbdbd"))
             p.setBrush(QBrush(gradient))
-            p.setPen(QPen(QColor("#1b1b1f"), 2))
+            p.setPen(QPen(QColor("#1b1b1f"), 1.5))
             p.drawRoundedRect(reel, 8, 8)
-            p.setPen(QColor("#1b1b1f"))
-            p.setFont(pixel_font(self, 40 if index < 2 else 34, QFont.Weight.Black))
-            p.drawText(reel, Qt.AlignmentFlag.AlignCenter, self.shown[index])
-        # the payline
-        p.setPen(QPen(tint("#ffe082", 200), 2, Qt.PenStyle.DashLine))
-        y = self.TOP + self.REEL_H / 2
-        p.drawLine(
-            QPointF(self._reel_left(0) - 8, y), QPointF(self._reel_left(2) + self.REEL_W + 8, y)
-        )
-        p.setPen(QColor("#ffffff"))
-        p.setFont(pixel_font(self, 20, QFont.Weight.Black))
-        shown = "…" if self.result is None else f"{self.result}%"
-        p.drawText(QRectF(body.left(), 158, body.width(), 40), Qt.AlignmentFlag.AlignCenter, shown)
-        # the lever
-        base = QPointF(352, 130)
-        top_y = 40 + self.lever * 150
-        stick_top = QPointF(380, top_y if self.lever < 0.5 else 130 + (top_y - 130) * 0.4)
-        p.setBrush(QColor("#8d8d8d"))
+            if index < 2:
+                p.setPen(QColor("#1b1b1f"))
+                p.setFont(pixel_font(self, 52, QFont.Weight.Black))
+                p.drawText(reel, Qt.AlignmentFlag.AlignCenter, self.shown[index])
+            else:
+                slot_symbol(p, reel.center(), self.shown[index], 30)
+        # arrows on the payline, outside the reels
+        p.setBrush(QColor("#ffe082"))
         p.setPen(Qt.PenStyle.NoPen)
-        p.drawRoundedRect(QRectF(326, 112, 34, 40), 8, 8)
-        p.setPen(QPen(QColor("#b9b9b9"), 7, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        p.drawLine(base, stick_top)
-        p.setBrush(QColor(theme.RED))
-        p.setPen(QPen(QColor("#7a1d1d"), 2))
-        p.drawEllipse(stick_top, 15, 15)
+        middle = self.TOP + self.REEL_H / 2
+        for x, way in ((window.left() - 2, 1), (window.right() + 2, -1)):
+            p.drawPolygon(
+                QPolygonF(
+                    [QPointF(x, middle - 7), QPointF(x + 9 * way, middle), QPointF(x, middle + 7)]
+                )
+            )
+        p.setPen(QColor("#ffffff"))
+        p.setFont(pixel_font(self, 22, QFont.Weight.Black))
+        shown = "…" if self.result is None else f"{self.result}%"
+        p.drawText(
+            QRectF(
+                body.left(), window.bottom() + 4, body.width(), body.bottom() - window.bottom() - 8
+            ),
+            Qt.AlignmentFlag.AlignCenter,
+            shown,
+        )
         p.end()
+
+
+def slot_symbol(p: QPainter, center: QPointF, symbol: str, size: float) -> None:
+    """The third reel's pictures, drawn (an emoji looks different on every computer)."""
+    p.save()
+    p.translate(center)
+    if symbol == "🍒":
+        p.setPen(QPen(QColor("#2e7d32"), 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        stems = QPainterPath(QPointF(-size * 0.35, size * 0.25))
+        stems.quadTo(QPointF(-size * 0.2, -size * 0.5), QPointF(size * 0.15, -size * 0.75))
+        stems.moveTo(QPointF(size * 0.35, size * 0.15))
+        stems.quadTo(QPointF(size * 0.3, -size * 0.4), QPointF(size * 0.15, -size * 0.75))
+        p.drawPath(stems)
+        p.setBrush(QColor("#d32f2f"))
+        p.setPen(QPen(QColor("#7f0000"), 1.5))
+        p.drawEllipse(QPointF(-size * 0.35, size * 0.4), size * 0.33, size * 0.33)
+        p.drawEllipse(QPointF(size * 0.35, size * 0.3), size * 0.33, size * 0.33)
+    elif symbol == "🍋":
+        p.rotate(-25)
+        p.setBrush(QColor("#fdd835"))
+        p.setPen(QPen(QColor("#c49000"), 2))
+        p.drawEllipse(QPointF(0, 0), size * 0.75, size * 0.5)
+        p.drawEllipse(QPointF(size * 0.78, 0), size * 0.12, size * 0.1)
+    elif symbol == "⭐":
+        points = []
+        for corner in range(10):
+            radius = size * (0.75 if corner % 2 == 0 else 0.32)
+            angle = math.radians(-90 + corner * 36)
+            points.append(QPointF(radius * math.cos(angle), radius * math.sin(angle)))
+        p.setBrush(QColor("#ffc107"))
+        p.setPen(QPen(QColor("#b26a00"), 2))
+        p.drawPolygon(QPolygonF(points))
+    else:  # 💎
+        w = size * 0.75
+        top = [
+            QPointF(-w, -size * 0.2),
+            QPointF(-w * 0.5, -size * 0.55),
+            QPointF(w * 0.5, -size * 0.55),
+        ]
+        gem = QPolygonF([*top, QPointF(w, -size * 0.2), QPointF(0, size * 0.75)])
+        p.setBrush(QColor("#4fc3f7"))
+        p.setPen(QPen(QColor("#01579b"), 2))
+        p.drawPolygon(gem)
+        p.setPen(QPen(QColor("#01579b"), 1.2))
+        p.drawLine(QPointF(-w, -size * 0.2), QPointF(w, -size * 0.2))
+        p.drawLine(QPointF(-w * 0.5, -size * 0.55), QPointF(0, size * 0.75))
+        p.drawLine(QPointF(w * 0.5, -size * 0.55), QPointF(0, size * 0.75))
+    p.restore()
 
 
 # ----- 11. scales -----

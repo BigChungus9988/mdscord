@@ -142,11 +142,13 @@ class ClientWindow(QMainWindow):
             theme.set_layout(loaded.layout)
             theme.set_animation(loaded.animation)
             experiment.set_enabled(loaded.experimental)
+            experiment.set_favorite(loaded.experiment_favorite)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "client", lambda: getattr(self, "_scroll", None))
         self._fit.apply(resize=True)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
+        experiment.state.favorite_changed.connect(self._save_favorite)
         self.media = MediaControls(lambda: self.playback, lambda: int(self.winId()))
         self._tray = self._build_tray()
         self._reload_settings()
@@ -486,6 +488,14 @@ class ClientWindow(QMainWindow):
         )
         self._redraw_look()
         self._fit.apply(resize=True)
+
+    def _save_favorite(self, name: str) -> None:
+        """Remember the odd way marked with a star (the lab's main one) in .env."""
+        update_env_file(
+            self.root_dir / ".env",
+            {"EXPERIMENT_FAVORITE": name or None},
+            example_path=self.root_dir / ".env.example",
+        )
 
     def set_experimental(self, on: bool) -> None:
         """Turn the experimental version on or off now, and remember it in .env."""

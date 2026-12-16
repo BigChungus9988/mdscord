@@ -1,7 +1,7 @@
 """The experimental version: a box at the bottom of the window turns on absurd controls.
 
 Off (the default), everything works as usual. On:
-- the volume level (the "100%" beside the volume) opens a window (see lab.py) with fourteen
+- the volume level (the "100%" beside the volume) opens a window (see lab.py) with twenty-one
   silly ways to set the volume;
 - the Next button runs away from the mouse, and gets tired after a few escapes;
 - the track's bar is chewing gum: it stretches behind the mouse and gives back part of the
@@ -101,13 +101,24 @@ def ramp_step(current: int, target: int) -> int:
 
 
 class _State(QObject):
-    """Whether the experimental version is on; `changed` tells the windows."""
+    """Whether the experimental version is on, and the odd way marked with a star.
+
+    `changed` and `favorite_changed` tell the windows.
+    """
 
     changed = Signal(bool)
+    favorite_changed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
         self.on = False
+        self.favorite = ""  # a gadget's name in the lab, or "" (none)
+
+    def set_favorite(self, name: str) -> None:
+        name = (name or "").strip().lower()
+        if name != self.favorite:
+            self.favorite = name
+            self.favorite_changed.emit(name)
 
     def set(self, on: bool) -> None:
         on = bool(on)
@@ -125,6 +136,15 @@ def enabled() -> bool:
 
 def set_enabled(on: bool) -> None:
     state.set(on)
+
+
+def favorite() -> str:
+    """The odd volume way marked with a star ("" if none): the main one."""
+    return state.favorite
+
+
+def set_favorite(name: str) -> None:
+    state.set_favorite(name)
 
 
 class ExperimentBox(QWidget):
@@ -324,9 +344,9 @@ class Runaway(QObject):
             self.runner.set_bubble("")
         near = self.button_rect().adjusted(-RUN_NEAR, -RUN_NEAR, RUN_NEAR, RUN_NEAR)
         if near.contains(point):
-            if tired or not self.target.isEnabled():
+            if tired:
                 return
-            self.escape(point)
+            self.escape(point)  # also with nothing playing: then a press does nothing
         elif self.away and now - self.last_escape > RUN_HOME_SECONDS and not tired:
             self.escapes = 0
             self.runner.set_bubble("")
@@ -383,12 +403,20 @@ class Runaway(QObject):
         self._animation.start()
 
     def _press(self) -> None:
-        if self.target.isEnabled():
+        enabled = self.target.isEnabled()
+        if enabled:
             self.target.click()
         self.escapes = 0
         self.tired_until = 0.0
-        self.runner.set_bubble("")
+        said = "" if enabled else t("Nothing to skip 🙃")
+        self.runner.set_bubble(said)
+        if said:
+            QTimer.singleShot(1800, lambda: self._unsay(said))
         self._go_home(animate=True)
+
+    def _unsay(self, text: str) -> None:
+        if shiboken6.isValid(self.runner) and self.runner.bubble == text:
+            self.runner.set_bubble("")
 
     def _landed(self) -> None:
         if not self.away:
@@ -586,6 +614,7 @@ class PanelExperiment(QObject):
         self.lab: QWidget | None = None
         panel.volume_label.installEventFilter(self)
         state.changed.connect(self.apply)
+        state.favorite_changed.connect(self._tip)
         # after the window has placed everything (a skin's look moves the widgets around)
         QTimer.singleShot(0, lambda: self.apply(enabled()))
 
@@ -595,7 +624,7 @@ class PanelExperiment(QObject):
         panel = self.panel
         label = panel.volume_label
         label.setCursor(Qt.CursorShape.PointingHandCursor if on else Qt.CursorShape.ArrowCursor)
-        label.setToolTip("🧪 " + odd_ways() if on else "")
+        self._tip()
         panel.seek.gum = on
         if on:
             if self.runaway is None:
@@ -610,6 +639,20 @@ class PanelExperiment(QObject):
                 self.gum.deleteLater()
                 self.gum = None
             self.close_lab()
+            if panel.offline_volume is not None:
+                panel.forget_offline_volume()  # an odd way's level isn't kept once they're off
+
+    def _tip(self) -> None:
+        """The volume's hint while the odd ways are on, with the starred one."""
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.panel):
+            return
+        from .lab import favorite_title
+
+        tip = "🧪 " + odd_ways() if enabled() else ""
+        main = favorite_title()
+        if tip and main:
+            tip += "\n★ " + main
+        self.panel.volume_label.setToolTip(tip)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if (
