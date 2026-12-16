@@ -66,6 +66,8 @@ class Settings(BaseSettings):
     # The experimental version (the box at the bottom of the window): absurd but fun controls,
     # such as a roulette and a snake for the volume, and a Next button that runs away.
     experimental: bool = False
+    # The odd way marked with a star in the experimental lab: the main one, the lab opens on it.
+    experiment_favorite: str = ""
     # The name the others see while this computer hosts the bot ("Hosted by: Anna"). Only what the
     # person typed in the program: nothing is taken from the computer or the Discord account.
     host_name: str | None = None
