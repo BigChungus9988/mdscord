@@ -487,6 +487,20 @@ def icon(
         for yy in (-0.5, 0.5):
             p.drawLine(P(cx + h * 0.8, cy + h * yy), P(cx + h * 0.55, cy + h * (yy - 0.22)))
             p.drawLine(P(cx + h * 0.8, cy + h * yy), P(cx + h * 0.55, cy + h * (yy + 0.22)))
+    elif name in ("repeat", "repeat1"):
+        one = name == "repeat1"
+        # "repeat1": a narrower loop and a big 1 beside it (one track repeats)
+        left, right = (cx - h * 0.9, cx + h * 0.2) if one else (cx - h * 0.75, cx + h * 0.75)
+        top, bottom, tip = cy - h * 0.35, cy + h * 0.35, h * 0.22
+        p.drawPolyline([P(left, cy), P(left, top), P(right, top)])
+        p.drawLine(P(right, top), P(right - tip, top - tip))
+        p.drawLine(P(right, top), P(right - tip, top + tip))
+        p.drawPolyline([P(right, cy), P(right, bottom), P(left, bottom)])
+        p.drawLine(P(left, bottom), P(left + tip, bottom - tip))
+        p.drawLine(P(left, bottom), P(left + tip, bottom + tip))
+        if one:
+            x = cx + h * 0.75
+            p.drawPolyline([P(x - h * 0.28, cy - h * 0.42), P(x, cy - h * 0.7), P(x, cy + h * 0.7)])
     elif name == "heart":
         path = QPainterPath()
         path.moveTo(cx, cy + h * 0.75)

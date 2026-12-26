@@ -267,12 +267,20 @@ def client(window) -> None:
         rects[overlay] = QRectF(0, 0, W, H)
         return rects
 
+    def page_min_width() -> int:
+        """300, or wider while the starred way's card (a fixed-size game) would not fit."""
+        way = panel.way_card
+        if way.isHidden() or way.width() <= 0:
+            return 300
+        around = page.width() - way.width()  # the page's and the panel's margins
+        return max(300, way.minimumSizeHint().width() + around)
+
     place(
         page,
         [status, panel, help_card, version_card, box, overlay],
         page_rects_all,
         page_height_final,
-        min_width=300,
+        min_width=page_min_width,
     )
     overlay.raise_()
     panel._lk_tuned = True
@@ -400,9 +408,13 @@ def _player(panel, look: Look, page: QWidget) -> None:
         panel.add_card,
         panel.library_card,
     )
-    for card, kind in ((queue, "queue"), (add, "add"), (library, "lib")):
+    way = panel.way_card  # the experimental version's starred way, when there is one
+    for card, kind in ((queue, "queue"), (add, "add"), (library, "lib"), (way, "way")):
         _card(card, kind)
-    page_cards(page).extend([queue, add, library, hero])
+    layout = way.layout()
+    if layout is not None:
+        layout.setContentsMargins(16, 14, 16, 14)
+    page_cards(page).extend([queue, add, library, hero, way])
     panel._lk_hero = hero
     _hero(panel, look, page)
     _spinner(panel, look)
@@ -425,13 +437,18 @@ def _player(panel, look: Look, page: QWidget) -> None:
     def hero_h() -> float:
         return hero.layout().heightForWidth(600)
 
+    def way_h() -> float:
+        """The starred way's card and the gap after it (none while it is hidden)."""
+        return 0.0 if way.isHidden() else way.sizeHint().height() + look.GAP
+
     def height(width: float) -> float:
         if panel.wide_now:
-            return look.HERO_H + look.GAP + look.WIDE_COLUMNS_MIN
+            return look.HERO_H + look.GAP + way_h() + look.WIDE_COLUMNS_MIN
 
         return (
             hero_h()
             + look.GAP
+            + way_h()
             + compact_queue_h()
             + look.GAP
             + look.ADD_H
@@ -444,20 +461,28 @@ def _player(panel, look: Look, page: QWidget) -> None:
             cg = look.column_gap()
             rw = round((W - cg) * look.RIGHT_SHARE)
             lw = W - cg - rw
-            cols = H - look.HERO_H - look.GAP
-            y = look.HERO_H + look.GAP
+            wh = way_h()
+            cols = H - look.HERO_H - look.GAP - wh
+            y = look.HERO_H + look.GAP + wh
             add_h = add.layout().heightForWidth(rw)
-            return {
+            found = {
                 hero: QRectF(0, 0, W, look.HERO_H),
                 queue: QRectF(0, y, lw, cols),
                 add: QRectF(lw + cg, y, rw, add_h),
                 library: QRectF(lw + cg, y + add_h + look.GAP, rw, cols - add_h - look.GAP),
             }
+            if wh:
+                found[way] = QRectF(0, look.HERO_H + look.GAP, W, wh - look.GAP)
+            return found
         y = 0.0
         found: Rects = {}
         hh = hero_h()
         found[hero] = QRectF(0, y, W, hh)
         y += hh + look.GAP
+        wh = way_h()
+        if wh:
+            found[way] = QRectF(0, y, W, wh - look.GAP)
+            y += wh
         qh = compact_queue_h() + getattr(panel, "_lk_extra_h", 0)
         found[queue] = QRectF(0, y, W, qh)
         y += qh + look.GAP
@@ -467,7 +492,7 @@ def _player(panel, look: Look, page: QWidget) -> None:
         found[library] = QRectF(0, y, W, compact_lib_h())
         return found
 
-    place(panel, [hero, queue, add, library], rects, height)
+    place(panel, [hero, way, queue, add, library], rects, height)
 
 
 def _hero(panel, look: Look, page: QWidget) -> None:
@@ -733,6 +758,9 @@ def _queue_card(panel, look: Look) -> None:
     tag(title, "text", font="cardTitle")
     tag(panel.queue_count, "count")
     tag(panel.shuffle_button, "round", icon="shuffle", d=36, kind="plain")
+    tag(panel.loop_button, "round", icon="repeat", d=36, kind="plain")
+    tag(panel.clear_button, "round", icon="trash", d=36, kind="plain")
+    panel._show_loop(panel._state.loop if panel._state is not None else "off")
     tag(panel.save_link, "btn", icon="heart", fs=13, kind="plain")
     panel.save_link.setIcon(panel.save_link.icon().__class__())
     tag(panel.queue_empty, "none")
@@ -761,13 +789,26 @@ def _queue_card(panel, look: Look) -> None:
         count_w = look.count_width(panel.queue_count.text())
         ty = look.queue_title_y()
         more = 0 if panel.queue_more.isHidden() else 26
+        # the round buttons stand in a row from the shuffle's place leftwards, the hidden ones
+        # leaving no gap
+        rounds: Rects = {}
+        x = sx
+        left_edge = save.left()
+        for widget in (panel.shuffle_button, panel.loop_button, panel.clear_button):
+            rounds[widget] = QRectF(x - bw / 2, sy - bh / 2, bw, bh)
+            if not widget.isHidden():
+                left_edge = x - bw / 2
+                x -= bw + 6
+        count_x = 24 + title_w + look.COUNT_GAP
+        if count_x + count_w > left_edge - 8:
+            count_w = 0.0  # no room beside the buttons: left out rather than cut or covered
         return {
+            **rounds,
             title: QRectF(
                 24, ty, title_w + 4, title_h
             ),  # + 4: a rounded width cuts the last letter
-            panel.queue_count: QRectF(24 + title_w + look.COUNT_GAP, ty, count_w, title_h + 6),
+            panel.queue_count: QRectF(count_x, ty, count_w, title_h + 6),
             panel.save_link: save,
-            panel.shuffle_button: QRectF(sx - bw / 2, sy - bh / 2, bw, bh),
             panel.queue_list: look.queue_list_rect(W, H, more),
             panel.queue_more: QRectF(24, H - 30, W - 48, 20),
         }
@@ -779,6 +820,8 @@ def _queue_card(panel, look: Look) -> None:
             panel.queue_count,
             panel.save_link,
             panel.shuffle_button,
+            panel.loop_button,
+            panel.clear_button,
             panel.queue_list,
             panel.queue_empty,
             panel.queue_more,

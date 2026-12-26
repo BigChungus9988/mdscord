@@ -10,9 +10,11 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QDragEnterEvent,
+    QDragMoveEvent,
     QDropEvent,
     QEnterEvent,
     QIcon,
@@ -35,6 +37,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
+    QMessageBox,
     QSizePolicy,
     QSlider,
     QStyle,
@@ -97,7 +100,27 @@ PROBLEM_SHOW_SECONDS = 600.0
 GUM_KEEP = 0.6
 
 _PLAY_ACTIONS = ("play_now", "enqueue", "search")
-_CONTROL_ACTIONS = ("toggle_pause", "next", "previous", "shuffle")
+_CONTROL_ACTIONS = ("toggle_pause", "next", "previous", "shuffle", "loop", "clear")
+# The repeat button goes round these, as /loop in Discord sets them.
+_LOOP_NEXT = {"off": "track", "track": "queue", "queue": "off"}
+_LOOP_TIPS = {
+    "off": "Repeat: off. Click to repeat the track",
+    "track": "Repeat: the track. Click to repeat the queue",
+    "queue": "Repeat: the queue. Click to turn it off",
+}
+
+
+def link_in(mime: QMimeData) -> str | None:
+    """A web link dragged onto the window (from a browser's address bar or a page)."""
+    for url in mime.urls():
+        text = url.toString()
+        if is_web_address(text):
+            return text
+    if mime.hasText():
+        lines = mime.text().strip().splitlines()
+        if lines and is_web_address(lines[0].strip()):
+            return lines[0].strip()
+    return None
 
 
 def added_by(track: TrackInfo) -> str:
@@ -474,10 +497,31 @@ class QueueList(QListWidget):
         self.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
+    link_dropped = Signal(str)  # a link from outside the window, to add to the queue
+
     def ids(self) -> list[str]:
         return [str(self.item(row).data(Qt.ItemDataRole.UserRole)) for row in range(self.count())]
 
+    def _outside_link(self, event: QDragEnterEvent | QDragMoveEvent | QDropEvent) -> str | None:
+        return link_in(event.mimeData()) if event.source() is not self else None
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if self._outside_link(event) is not None:
+            event.acceptProposedAction()
+            return
+        super().dragEnterEvent(event)
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        if self._outside_link(event) is not None:
+            event.acceptProposedAction()
+            return
+        super().dragMoveEvent(event)
+
     def dropEvent(self, event: QDropEvent) -> None:
+        if (link := self._outside_link(event)) is not None:
+            event.acceptProposedAction()
+            self.link_dropped.emit(link)
+            return
         before = self.ids()
         super().dropEvent(event)
         change = detect_move(before, self.ids())
@@ -517,6 +561,12 @@ class PlaybackPanel(Card):
         # the window's library card, which a skin's look places beside the queue
         self.library_card: QWidget | None = None
         self.mailbox = Mailbox(runtime_dir)
+        # Asks before clearing the queue; an attribute so that tests can answer it.
+        self.confirm: Callable[[str], bool] = lambda question: (
+            QMessageBox.question(self, t("Clear the queue"), question)
+            == QMessageBox.StandardButton.Yes
+        )
+        self.setAcceptDrops(True)  # a link dragged from a browser goes into the queue
         self.covers = covers or CoverLoader()
         self.covers.loaded.connect(self._cover_loaded)
         self._hosting_here = False
@@ -635,6 +685,13 @@ class PlaybackPanel(Card):
         self.volume.picked.connect(self._volume_picked)
         self.volume_label = label("100%", role="muted", wrap=False)
         self.volume_label.setMinimumWidth(self.volume_label.fontMetrics().horizontalAdvance("100%"))
+        # The experimental version's starred way, drawn in place of the slider (see
+        # experimental/switch.py); empty and hidden otherwise.
+        self.way_card = QWidget()
+        self.way_card.setObjectName("wayCard")
+        way = QVBoxLayout(self.way_card)
+        way.setContentsMargins(0, 0, 0, 0)
+        self.way_card.hide()
 
     def _build_controls(self) -> None:
         self._make_controls()
@@ -648,6 +705,8 @@ class PlaybackPanel(Card):
         controls.addWidget(self.volume, stretch=1)
         controls.addWidget(self.volume_label)
         self.body.addLayout(controls)
+        # the row is too narrow for the starred way: it comes right under it
+        self.body.addWidget(self.way_card, alignment=Qt.AlignmentFlag.AlignHCenter)
 
     def _build_player(self) -> None:
         """The player look: a big cover, the track, round controls, the queue and Add music.
@@ -790,10 +849,12 @@ class PlaybackPanel(Card):
             drawn.glow(self.volume_label, theme.ACCENT, 10)
             volume.addWidget(self.volume_label)
             volume.addWidget(self.volume)
+            volume.addWidget(self.way_card)
         else:
             volume.addWidget(self.speaker)
             self.volume.setFixedWidth(180)
             volume.addWidget(self.volume)
+            volume.addWidget(self.way_card)
             volume.addWidget(self.volume_label)
         # The transport, and in the wide look the volume on the right of it.
         self.controls = QWidget()
@@ -1050,6 +1111,21 @@ class PlaybackPanel(Card):
         self.shuffle_button.clicked.connect(self.shuffle_queue)
         self.shuffle_button.setVisible(False)
         header.addWidget(self.shuffle_button)
+        # Repeat off, the track, the queue (as /loop in Discord), one click to the next.
+        self.loop_button = button("", kind="link")
+        self.loop_button.setCheckable(True)
+        self.loop_button.clicked.connect(self.next_loop_mode)
+        self.loop_button.setVisible(False)
+        header.addWidget(self.loop_button)
+        self._show_loop("off")
+        # Take every waiting track out (the current one plays on).
+        self.clear_button = button("", kind="link")
+        self.clear_button.setIcon(icons.icon("trash", theme.color("saveIcon", theme.MUTED), 16))
+        self.clear_button.setToolTip(t("Clear the queue"))
+        self.clear_button.setAccessibleName(t("Clear the queue"))
+        self.clear_button.clicked.connect(self.clear_queue)
+        self.clear_button.setVisible(False)
+        header.addWidget(self.clear_button)
         # Keep the queue as a playlist (the library saves it; see LibraryCard.save_queue_now).
         self.save_link = button(
             self._caption(t("Save as playlist")) if self.player else "", kind="link"
@@ -1078,6 +1154,7 @@ class PlaybackPanel(Card):
         self.queue_list = QueueList()
         self.queue_list.verticalScrollBar().valueChanged.connect(self._prefer_shown_covers)
         self.queue_list.moved.connect(self._queue_moved)
+        self.queue_list.link_dropped.connect(self.add_link)
         into.addWidget(self.queue_list, stretch=1 if self.player else 0)
         self.queue_more = label(role="muted")
         into.addWidget(self.queue_more)
@@ -1160,6 +1237,69 @@ class PlaybackPanel(Card):
     def shuffle_queue(self) -> bool:
         """Ask the bot to put the tracks waiting in a random order."""
         return self._send("shuffle")
+
+    def next_loop_mode(self) -> bool:
+        """Repeat off, then the track, then the queue, then off again."""
+        state = self._state
+        now = state.loop if state is not None else "off"
+        sent = self._send("loop", query=_LOOP_NEXT.get(now, "off"))
+        self._show_loop(now)  # the button shows what the bot says, not the click
+        return sent
+
+    def clear_queue(self) -> bool:
+        """Ask the bot to take every waiting track out of the queue, after a yes."""
+        state = self._state
+        if state is None or not state.queued:
+            return False
+        if not self.confirm(t("Clear the queue? Tracks waiting: {count}", count=state.queued)):
+            return False
+        return self._send("clear")
+
+    def add_link(self, link: str) -> bool:
+        """A link dragged onto the window: into the queue, as if typed in the field."""
+        if not self._hosting_here:
+            self.result.show_result("error", self._hint or t("Start the music first."))
+            return False
+        if self._state is None:
+            self.result.show_result("error", t("Waiting for the bot to come online…"))
+            return False
+        if self._busy(_PLAY_ACTIONS):
+            self.result.show_result(
+                "error", t("Wait a moment: the last track is still being added.")
+            )
+            return False
+        return self._send("enqueue", query=link)
+
+    def _show_loop(self, mode: str) -> None:
+        button = self.loop_button
+        on = mode != "off"
+        shape = "repeat1" if mode == "track" else "repeat"
+        button.setIcon(
+            icons.icon(shape, theme.color("saveIcon", theme.MUTED), 16, checked=theme.ACCENT)
+        )
+        button.setChecked(on)
+        tip = t(_LOOP_TIPS[mode if mode in _LOOP_TIPS else "off"])
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
+        if button.property("lk") is not None:  # a drawn look paints it
+            button.setProperty("lk_icon", shape)
+            button.setProperty("lk_kind", "accent" if on else "plain")
+            button.update()
+
+    # ----- dragging a link onto the card -----
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        if (link := link_in(event.mimeData())) is not None:
+            event.acceptProposedAction()
+            self.add_link(link)
 
     def play_tracks(self, tracks: list[TrackInfo], *, now: bool) -> bool:
         """Send known tracks (history, a saved playlist): play them now or add them to the queue."""
@@ -1697,6 +1837,13 @@ class PlaybackPanel(Card):
         else:
             self.queue_count.setText(str(queued) if queued else "")
         self.shuffle_button.setVisible(state is not None and queued >= 2)
+        self.clear_button.setVisible(state is not None and queued >= 1)
+        self.loop_button.setVisible(state is not None and state.in_voice)
+        free = not self._busy(_CONTROL_ACTIONS)  # one at a time: the others wait for its answer
+        for widget in (self.shuffle_button, self.clear_button, self.loop_button):
+            widget.setEnabled(free)
+        if state is not None and not self._busy(("loop",)):
+            self._show_loop(state.loop)
         hidden = queued - len(self._queue)
         self.queue_more.setText(t("And {count} more.", count=hidden) if hidden > 0 else "")
         self.queue_more.setVisible(hidden > 0)

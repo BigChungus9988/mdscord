@@ -64,6 +64,11 @@ def deal_income(price: float, lots: int = 1) -> float:
     return price * (1 - EXCHANGE_SPREAD) * EXCHANGE_LOT * lots * (1 - EXCHANGE_FEE)
 
 
+def held_lots(volume: int) -> int:
+    """The volume held, in whole lots, for a level set some other way."""
+    return max(0, min(100, round(volume / EXCHANGE_LOT) * EXCHANGE_LOT))
+
+
 def money(value: float) -> str:
     return f"{round(value):,}".replace(",", " ") + "₵"
 
@@ -133,8 +138,14 @@ class Exchange(Gadget):
         return self.money + self.holding / EXCHANGE_LOT * deal_income(self.price)
 
     def started(self) -> None:
-        self.holding = max(0, min(100, round(self.volume / EXCHANGE_LOT) * EXCHANGE_LOT))
+        self.holding = held_lots(self.volume)
         self._timer.start()
+
+    def follow(self, value: int) -> None:
+        holding = held_lots(value)
+        if holding != self.holding:
+            self.holding = holding
+            self.update()
 
     def stopped(self) -> None:
         self._timer.stop()

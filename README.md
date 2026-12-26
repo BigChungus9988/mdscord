@@ -35,9 +35,12 @@ While the music runs through your computer, the **Playback** card in the window 
 - **The field:** paste a link and press **Play now** or **Add to queue** (Enter adds it). Type a
   song name and press **Search** (or Enter) to see about five matches, then press **Play** or
   **Add** next to the one you want. If the bot is not in a voice channel yet, pick one from the
-  list (channels with people in them come first).
+  list (channels with people in them come first). A link dragged from the browser onto the
+  window goes into the queue too.
 - **Up next:** the queue, with a cover on every row. Drag a row to move it, press × to remove
-  it, and press the crossed arrows to shuffle it.
+  it, and press the crossed arrows to shuffle it. The two arrows in a loop are the repeat: one
+  click repeats the track (a 1 beside the arrows), the next the whole queue, the next turns it
+  off. The bin clears the queue after a question; the current track plays on.
 
 When the bot skips a track it can't play (an 18+ video, a deleted or private one), the window says
 which track and why. If YouTube asks to sign in, the **YouTube cookies** link under "How to listen"
@@ -159,18 +162,28 @@ default; untick it and everything is as before. It is saved as `EXPERIMENTAL=tru
     ripe, about 40 seconds of watered growth later. The beds keep growing while that window is
     closed, and a ripe crop left for a minute rots;
   - plainly awkward controls: a + and a − in opposite corners that swap places after every
-    press, a slider that swings by itself until Stop is pressed, and a slider that wanders
-    under the rest of the window with a "drag here" hint sitting right on its knob, a helper
+    press, a slider that swings by itself until Stop is pressed, a slider that hides behind one
+    of three cards (a click slides a card aside to look; the one it hides behind giggles now
+    and then, and once found it moves on), a helper
     who pops up over the slider at every touch to offer help (and still does after "don't show
     again"), and a hundred boxes to tick, the volume being how many are ticked (no "tick all").
 
-  The ☆ beside the level marks the open way as the main one (★): its tab moves first and the
-  window always opens on it. It is saved as `EXPERIMENT_FAVORITE` in `.env`. The odd ways work
+  The ☆ beside the level marks the open way as the main one (★): it is drawn in the main window
+  in place of the volume slider and works right there (in a drawn look with no room in the
+  row, as a card of its own just under the track), and its tab moves first.
+  **Usual slider back** under the way (or taking the star off, or unticking the experimental
+  version) brings the slider back. It is saved as `EXPERIMENT_FAVORITE` in `.env`. The window
+  closes with its ✕ or Esc. The odd ways work
   with no music too: while the bot is not running on this computer, the level they pick is kept
   (⏳ beside it) and sent, the same careful way, as soon as the bot starts.
 - **Runaway Next**: the Next button jumps away from the mouse with a speech bubble. After six
   escapes it gets tired and lets itself be pressed for a few seconds; it walks home when left
   alone. With nothing playing it still runs, and only says there is nothing to skip.
+- **Skip survey**: once caught, Next asks "Why didn't you like the song?" first: six questions,
+  one at a time (a rating from 1 to 10, feelings in at least 20 characters, a box that takes
+  full responsibility...), and the song is skipped only when they are sent. The ✕ or Esc
+  closes the survey and the song plays on; if it ended meanwhile, the next one isn't skipped.
+  Nothing answered is kept. The media keys and the tray menu skip as usual.
 - **Chewing-gum track bar**: dragging the track bar stretches a strand of gum; the point moves
   only part of the way and the gum springs back when let go.
 
@@ -322,6 +335,7 @@ them again there.
 | `/shuffle` | Shuffles the queue |
 | `/remove <number>` | Removes a track from the queue |
 | `/loop <mode>` | Repeat: off, the track or the queue |
+| `/volume [percent]` | Shows the volume, or sets it from 0 to 100 (the window's slider follows) |
 | `/leave` | Makes the bot leave the voice channel |
 
 By default the bot posts nothing in text chats: no "Now playing" message, no "added to the
@@ -331,8 +345,9 @@ Then the bot posts the "Now playing" message with Previous, Pause, Next and Stop
 Music can only be controlled from the voice channel the bot is in (the Playback card in the window
 of the hosting computer is the exception). The bot leaves the channel by itself when the queue has
 been empty for a while or nobody is left in the channel; each of these can be turned off with its
-checkbox on the Settings page, and its time is set next to it. Spotify links are not supported:
-Spotify doesn't give out the audio. Type the track name instead.
+checkbox on the Settings page, and its time is set next to it. Spotify links work too (a track,
+an album or a public playlist): Spotify gives out no sound, so the bot reads the track names from
+Spotify's open page, with no account, and plays each track from YouTube.
 
 **A link in a message.** Anyone can send the bot a link in a direct message, or post a link on the
 server with the bot mentioned (`@Music Bot https://…`), and the track goes into the queue. On the
@@ -430,7 +445,7 @@ uv run basedpyright     # type check
 | `music/` | The Discord side: the client (`bot.py`), slash commands (`cog.py`), a server's player and queue (`player.py`, `queue.py`), finding tracks with yt-dlp (`sources.py`, `tracks.py`), messages and buttons (`ui.py`), voice encryption checks (`voice.py`) |
 | `host/` | Running it on this computer: the bot process (`app.py`, `runner.py`, `supervisor.py`), who hosts the bot (`hosting.py`), requests from the window (`remote.py`), locks (`control.py`, `winjob.py`), token and cookies (`token_setup.py`, `youtube_cookies.py`, `dpapi.py`), the client exe (`client_exe.py`), self-check, archive, shortcuts (`doctor.py`, `pack.py`, `desktop.py`) and the recent tracks (`library.py`) |
 | `gui/` | The window: `window.py` (main), `client.py` (client), `playback.py`, `covers.py`, `hosting.py`, pages, theme, `skins.py`, the sidebar (`side.py`), drawn parts (`decor.py`), icons (`icons.py`) and the skins' player looks (`looks/`) |
-| `gui/experimental/` | The experimental version: the box, the runaway button and the gum bar (`switch.py`), the window of odd volume controls (`lab.py`) and the controls themselves (`toys.py`, `games.py`, `torments.py`, `exchange.py`, `farm.py`, `awkward.py`) |
+| `gui/experimental/` | The experimental version: the box, the runaway button and the gum bar (`switch.py`), the skip survey (`survey.py`), the window of odd volume controls (`lab.py`) and the controls themselves (`toys.py`, `games.py`, `torments.py`, `exchange.py`, `farm.py`, `awkward.py`) |
 | `assets/` | Fonts, skin pictures and icons |
 
 Every folder holds well under 100 files, so the code can also be uploaded to GitHub through the

@@ -465,9 +465,11 @@ class LibraryCard(Card):
             )
         if question and not self.confirm(question):
             return
-        name = self.ask_name(tracks[0].title[:NAME_LIMIT])
+        name = (self.ask_name(tracks[0].title[:NAME_LIMIT]) or "")[:NAME_LIMIT].strip()
         if not name:
             return
+        # (the name is cut to its kept length first: a longer one that starts like a saved
+        # playlist's name would replace that playlist without asking)
         replacing = self.library.find(name) is not None
         if replacing and not self.confirm(
             t("A playlist named “{name}” already exists. Replace it?", name=name)

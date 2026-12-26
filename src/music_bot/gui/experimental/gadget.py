@@ -55,6 +55,11 @@ class Gadget(QWidget):
         self.volume = value
         self.update()
 
+    def follow(self, value: int) -> None:
+        """The volume came to rest at `value` without this way's doing (another way, the other
+        window, the bot). A way that keeps its own copy of the level takes it from here, so its
+        next step starts from the real volume."""
+
     def started(self) -> None:
         """Its tab was opened."""
 

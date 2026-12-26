@@ -22,14 +22,14 @@ class Placer(QLayout):
         place: Callable[[float, float], Rects],
         height: Callable[[float], float],
         *,
-        min_width: int = 0,
+        min_width: int | Callable[[], int] = 0,
         groups: dict[QWidget, QWidget] | None = None,
     ) -> None:
         super().__init__()
         self._items: list[QLayoutItem] = []
         self._place = place
         self._height = height
-        self.min_width = min_width
+        self._min_width = min_width
         self.groups = dict(groups or {})
         self.setContentsMargins(0, 0, 0, 0)
         self._watch = _GroupWatch(self)
@@ -58,15 +58,21 @@ class Placer(QLayout):
     def heightForWidth(self, width: int) -> int:
         return round(self._height(width))
 
+    @property
+    def min_width(self) -> int:
+        least = self._min_width
+        return least() if callable(least) else least
+
     def sizeHint(self) -> QSize:
-        return QSize(self.min_width, round(self._height(max(self.min_width, self._width()))))
+        least = self.min_width
+        return QSize(least, round(self._height(max(least, self._width(least)))))
 
     def minimumSize(self) -> QSize:
-        return QSize(self.min_width, round(self._height(max(self.min_width, self._width()))))
+        return self.sizeHint()
 
-    def _width(self) -> int:
+    def _width(self, least: int) -> int:
         parent = self.parentWidget()
-        return parent.width() if parent is not None else self.min_width
+        return parent.width() if parent is not None else least
 
     def shown(self, widget: QWidget) -> bool:
         """Whether the widget is meant to be seen (by itself and by its group)."""
@@ -139,7 +145,7 @@ def place(
     rects: Callable[[float, float], Rects],
     height: Callable[[float], float],
     *,
-    min_width: int = 0,
+    min_width: int | Callable[[], int] = 0,
     groups: dict[QWidget, QWidget] | None = None,
 ) -> Placer:
     """Lay `widgets` out in `parent` by formulas (they become its direct children)."""

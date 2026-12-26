@@ -3,13 +3,15 @@
 Off (the default), everything works as usual. On:
 - the volume level (the "100%" beside the volume) opens a window (see lab.py) with twenty-one
   silly ways to set the volume;
-- the Next button runs away from the mouse, and gets tired after a few escapes;
+- the Next button runs away from the mouse, and gets tired after a few escapes; once caught it
+  asks six questions about the song before it skips it (see survey.py);
 - the track's bar is chewing gum: it stretches behind the mouse and gives back part of the
   pull when let go, so a seek lands short of where it was let go.
 
 Whatever the lab picks reaches the bot slowly when it is louder (RAMP_STEP every RAMP_MS), so
-that a lucky spin of the roulette never blasts anyone's ears. The normal volume slider, the
-media keys and the tray menu keep working as usual.
+that a lucky spin of the roulette never blasts anyone's ears. The way marked with a star is
+drawn in the main window in place of the volume slider and works right there; with no star the
+normal slider, the media keys and the tray menu keep working as usual.
 """
 
 from __future__ import annotations
@@ -49,6 +51,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QBoxLayout,
     QCheckBox,
     QGraphicsOpacityEffect,
     QHBoxLayout,
@@ -58,7 +61,7 @@ from PySide6.QtWidgets import (
 
 from ...core.i18n import t
 from .. import theme
-from ..widgets import button
+from ..widgets import WindowFit, button
 
 if TYPE_CHECKING:
     from ..playback import PickSlider, PlaybackPanel
@@ -289,6 +292,8 @@ class Runaway(QObject):
         self.last_escape = 0.0
         self.away = False  # not in its place
         self.stopped = False
+        # what a press does instead of pressing the real button (None: press it)
+        self.on_press: Callable[[], object] | None = None
         self.runner = _Runner(area)
         self.runner.pressed.connect(self._press)
         self.runner.hide()
@@ -405,7 +410,10 @@ class Runaway(QObject):
     def _press(self) -> None:
         enabled = self.target.isEnabled()
         if enabled:
-            self.target.click()
+            if self.on_press is not None:
+                self.on_press()  # the experiments ask first (the skip survey)
+            else:
+                self.target.click()
         self.escapes = 0
         self.tired_until = 0.0
         said = "" if enabled else t("Nothing to skip 🙃")
@@ -413,6 +421,11 @@ class Runaway(QObject):
         if said:
             QTimer.singleShot(1800, lambda: self._unsay(said))
         self._go_home(animate=True)
+
+    def say(self, text: str, ms: int = 2600) -> None:
+        """Show `text` in the bubble for a while."""
+        self.runner.set_bubble(text)
+        QTimer.singleShot(ms, lambda: self._unsay(text))
 
     def _unsay(self, text: str) -> None:
         if shiboken6.isValid(self.runner) and self.runner.bubble == text:
@@ -612,9 +625,12 @@ class PanelExperiment(QObject):
         self.runaway: Runaway | None = None
         self.gum: GumOverlay | None = None
         self.lab: QWidget | None = None
+        self.survey: QWidget | None = None  # the skip survey, while it is open
+        # the starred way, drawn in place of the volume slider (in panel.way_card)
+        self.main_way: QWidget | None = None
         panel.volume_label.installEventFilter(self)
         state.changed.connect(self.apply)
-        state.favorite_changed.connect(self._tip)
+        state.favorite_changed.connect(self._favorite_changed)
         # after the window has placed everything (a skin's look moves the widgets around)
         QTimer.singleShot(0, lambda: self.apply(enabled()))
 
@@ -629,6 +645,7 @@ class PanelExperiment(QObject):
         if on:
             if self.runaway is None:
                 self.runaway = Runaway(panel.next, panel)
+                self.runaway.on_press = self.ask_why
             if self.gum is None:
                 self.gum = GumOverlay(panel.seek)
         else:
@@ -639,8 +656,50 @@ class PanelExperiment(QObject):
                 self.gum.deleteLater()
                 self.gum = None
             self.close_lab()
+            self.close_survey()
             if panel.offline_volume is not None:
                 panel.forget_offline_volume()  # an odd way's level isn't kept once they're off
+        self._place_main_way()
+
+    def _favorite_changed(self, _name: str) -> None:
+        self._tip()
+        self._place_main_way()
+
+    def _place_main_way(self) -> None:
+        """The starred way stands in place of the volume slider (while the experiments are on)."""
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.panel):
+            return
+        from .lab import WayHost, main_gadget
+
+        panel = self.panel
+        name = main_gadget() if enabled() else None
+        way = self.main_way
+        if way is not None and shiboken6.isValid(way) and getattr(way, "name", None) == name:
+            return
+        if way is not None:
+            if shiboken6.isValid(way):
+                way.hide()
+                way.setParent(None)
+                way.deleteLater()
+            self.main_way = None
+        card = panel.way_card
+        if name is None:
+            card.hide()
+            panel.volume.show()
+        else:
+            host = WayHost(panel, name)
+            layout = card.layout()
+            assert isinstance(layout, QBoxLayout)  # the panel's QVBoxLayout
+            layout.addWidget(host, alignment=Qt.AlignmentFlag.AlignHCenter)
+            self.main_way = host
+            panel.volume.hide()
+            card.show()
+            host.show()
+        _relayout_up(card)
+        # the way's card is wider than a slider: the window may have to grow to show all of it
+        fit = getattr(card.window(), "_fit", None)
+        if isinstance(fit, WindowFit):
+            fit.refit_later()
 
     def _tip(self) -> None:
         """The volume's hint while the odd ways are on, with the starred one."""
@@ -683,6 +742,60 @@ class PanelExperiment(QObject):
         if self.lab is not None and shiboken6.isValid(self.lab):
             self.lab.close()
         self.lab = None
+
+    # the skip survey
+
+    def ask_why(self) -> QWidget:
+        """Next was pressed: a survey first, and the song is skipped once it is sent."""
+        from .survey import SkipSurvey, current_track
+
+        survey = self.survey
+        if survey is None or not shiboken6.isValid(survey):
+            survey = SkipSurvey(self.panel)
+            asked_about = current_track(self.panel)
+            survey.finished.connect(lambda sent: self._survey_done(sent, asked_about))
+            survey.place_near(self.panel.next)
+            self.survey = survey
+        survey.show()
+        survey.raise_()
+        survey.activateWindow()
+        return survey
+
+    def _survey_done(self, sent: bool, asked_about: str) -> None:
+        from .survey import current_track
+
+        self.survey = None
+        if not shiboken6.isValid(self) or not shiboken6.isValid(self.panel):
+            return
+        runaway = self.runaway
+        if not sent:
+            said = t("Fine, the song stays 🎶")
+        elif current_track(self.panel) != asked_about or not self.panel.next.isEnabled():
+            said = t("The song ended by itself meanwhile 🙃")  # don't skip the next one
+        else:
+            self.panel.next.click()
+            said = t("Thank you! Your answers are very important to us 🙃")
+        if runaway is not None and shiboken6.isValid(runaway.runner):
+            runaway.say(said)
+
+    def close_survey(self) -> None:
+        if self.survey is not None and shiboken6.isValid(self.survey):
+            self.survey.close()
+        self.survey = None
+
+
+def _relayout_up(widget: QWidget) -> None:
+    """Lay the window out again from `widget` up to its page (a drawn look places by hand)."""
+    parent: QWidget | None = widget.parentWidget()
+    while parent is not None:
+        layout = parent.layout()
+        if layout is not None:
+            layout.invalidate()
+        parent.updateGeometry()
+        parent.update()
+        if parent.objectName() == "page" or parent.isWindow():
+            break
+        parent = parent.parentWidget()
 
 
 def attach(panel: PlaybackPanel) -> PanelExperiment:

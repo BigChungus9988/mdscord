@@ -429,6 +429,7 @@ class Installer(Gadget):
         self._timer.setInterval(self.TICK_MS)
         self._timer.timeout.connect(lambda: self.tick(self.TICK_MS / 1000))
         self.choose(50)
+        self._buttons()  # Cancel only while installing
 
     def hint(self) -> str:
         return t("Pick a level and install it. Installing takes a while, like any good installer.")

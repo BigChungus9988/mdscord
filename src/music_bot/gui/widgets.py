@@ -204,6 +204,10 @@ class WindowFit(QObject):
             return
         self._later.start()  # the cards' width is known only once they are laid out
 
+    def refit_later(self) -> None:
+        """Check the limits again once the layouts have settled (the cards changed width)."""
+        self._later.start()
+
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.window and event.type() in (QEvent.Type.Show, QEvent.Type.Resize):
             self._later.start()

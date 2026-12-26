@@ -1,6 +1,5 @@
 """The log card on the Bot page: the window's events and the log files, with a filter."""
 
-import html
 import re
 import time
 from collections.abc import Sequence
@@ -8,6 +7,7 @@ from pathlib import Path
 from typing import Literal
 
 from PySide6.QtCore import QTimer, Signal
+from PySide6.QtGui import QColor, QShowEvent, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QPlainTextEdit
 
 from ..core.i18n import t
@@ -158,11 +158,20 @@ class LogCard(Card):
         self.history.append((stamp, text, severity))
         del self.history[:-500]
         if self.source_name == EVENTS and shown(severity, text, *self._filter()):
-            self.view.appendHtml(self._line(stamp, text, severity))
+            cursor = QTextCursor(self.view.document())
+            cursor.movePosition(QTextCursor.MoveOperation.End)
+            self._write(cursor, stamp, text, severity, first=self.view.document().isEmpty())
+            bar = self.view.verticalScrollBar()
+            bar.setValue(bar.maximum())
 
     def reload_file(self) -> None:
         """Read the chosen log file again, if it changed since the last time."""
         if self.source_name == EVENTS:
+            return
+        if not self.isVisible() and self._file_lines:
+            # Off screen (another page): read it when it shows again (see showEvent). Reading
+            # and drawing it every two seconds made the whole window stutter.
+            self._file_mark = None
             return
         path = self.folder / self.source_name
         try:
@@ -195,9 +204,16 @@ class LogCard(Card):
         self.view.setPlaceholderText(empty)
         self.view.setUpdatesEnabled(False)
         self.view.clear()
+        # Through a cursor, not line by line as HTML: that took a fifth of a second for a full
+        # log, every two seconds while the bot wrote to it.
+        cursor = QTextCursor(self.view.document())
+        cursor.beginEditBlock()
+        first = True
         for stamp, text, severity in rows:
             if shown(severity, text, level, query):
-                self.view.appendHtml(self._line(stamp, text, severity))
+                self._write(cursor, stamp, text, severity, first=first)
+                first = False
+        cursor.endEditBlock()
         self.view.setUpdatesEnabled(True)
         bar = self.view.verticalScrollBar()
         bar.setValue(bar.maximum())
@@ -223,8 +239,25 @@ class LogCard(Card):
             self.note.setText(t("The end of {name}, updated by itself.", name=self.source_name))
         self.show_lines()
 
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        if self.source_name != EVENTS:
+            self.reload_file()  # it may have grown while another page was shown
+
     @staticmethod
-    def _line(stamp: str, text: str, severity: Severity) -> str:
+    def _write(
+        cursor: QTextCursor, stamp: str, text: str, severity: Severity, *, first: bool
+    ) -> None:
+        """One line at the cursor: the time in grey, the text in its level's color."""
         colors = {"info": theme.TEXT, "warning": theme.AMBER, "error": theme.RED}
-        prefix = f'<span style="color:{theme.GRAY}">{stamp}</span>&nbsp;&nbsp;' if stamp else ""
-        return f'{prefix}<span style="color:{colors[severity]}">{html.escape(text)}</span>'
+        if not first:
+            cursor.insertBlock()
+        if stamp:
+            cursor.insertText(stamp + "\u00a0\u00a0", _color(theme.GRAY))
+        cursor.insertText(text, _color(colors[severity]))
+
+
+def _color(color: str) -> QTextCharFormat:
+    form = QTextCharFormat()
+    form.setForeground(QColor(color))
+    return form

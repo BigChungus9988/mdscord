@@ -24,6 +24,9 @@ SHAPES = (
     "speaker",
     "play",
     "shuffle",
+    "repeat",
+    "repeat1",
+    "trash",
 )
 
 
@@ -142,6 +145,25 @@ def _draw(p: QPainter, shape: str, color: QColor) -> None:
             p.drawPath(second)
             p.drawPolyline([QPointF(17, 4), QPointF(20, 7), QPointF(17, 10)])
             p.drawPolyline([QPointF(17, 14), QPointF(20, 17), QPointF(17, 20)])
+        case "repeat":
+            # A loop of two arrows, as on a music player.
+            p.drawPolyline([QPointF(4, 11), QPointF(4, 8), QPointF(19, 8)])
+            p.drawPolyline([QPointF(16, 5), QPointF(19, 8), QPointF(16, 11)])
+            p.drawPolyline([QPointF(20, 13), QPointF(20, 16), QPointF(5, 16)])
+            p.drawPolyline([QPointF(8, 13), QPointF(5, 16), QPointF(8, 19)])
+        case "repeat1":
+            # A narrower loop and a big 1 beside it: one track repeats.
+            p.drawPolyline([QPointF(2, 11), QPointF(2, 8), QPointF(13, 8)])
+            p.drawPolyline([QPointF(10.5, 5.5), QPointF(13, 8), QPointF(10.5, 10.5)])
+            p.drawPolyline([QPointF(14, 13), QPointF(14, 16), QPointF(3, 16)])
+            p.drawPolyline([QPointF(5.5, 13.5), QPointF(3, 16), QPointF(5.5, 18.5)])
+            p.drawPolyline([QPointF(17, 8), QPointF(20, 5), QPointF(20, 19)])
+        case "trash":
+            p.drawLine(QPointF(4, 7), QPointF(20, 7))
+            p.drawPolyline([QPointF(9, 7), QPointF(10, 4), QPointF(14, 4), QPointF(15, 7)])
+            p.drawPolyline([QPointF(6, 7), QPointF(7, 20), QPointF(17, 20), QPointF(18, 7)])
+            p.drawLine(QPointF(10, 11), QPointF(10, 16))
+            p.drawLine(QPointF(14, 11), QPointF(14, 16))
         case "play":
             path = QPainterPath(QPointF(7, 4.5))
             path.lineTo(QPointF(19, 12))

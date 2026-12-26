@@ -12,7 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QDateTime, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QAction, QCloseEvent, QGuiApplication
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
+    QGuiApplication,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -50,7 +57,7 @@ from .gift import GiftButton
 from .hosting import CoordinatorFactory, HostingWatch, describe, discord_coordinator, saved_session
 from .library import LibraryCard
 from .media import MediaControls
-from .playback import PlaybackPanel
+from .playback import PlaybackPanel, link_in
 from .update import UpdateChecker
 from .widgets import (
     Card,
@@ -145,6 +152,7 @@ class ClientWindow(QMainWindow):
             experiment.set_favorite(loaded.experiment_favorite)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "client", lambda: getattr(self, "_scroll", None))
+        self.setAcceptDrops(True)  # a link dragged from a browser goes into the queue
         self._fit.apply(resize=True)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
@@ -955,6 +963,22 @@ class ClientWindow(QMainWindow):
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
             self.show_window()
+
+    # ----- a link dragged onto the window -----
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Anywhere on the window, as on the playback card: the link goes into the queue."""
+        if (link := link_in(event.mimeData())) is not None:
+            event.acceptProposedAction()
+            self.playback.add_link(link)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._quitting or not self.runner.running:

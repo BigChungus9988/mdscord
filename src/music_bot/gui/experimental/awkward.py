@@ -11,10 +11,8 @@ import time
 from collections.abc import Callable
 
 from PySide6.QtCore import (
-    QEasingCurve,
     QPoint,
     QPointF,
-    QPropertyAnimation,
     QRectF,
     Qt,
     QTimer,
@@ -61,6 +59,11 @@ class PlusMinus(Gadget):
     def started(self) -> None:
         self.target = self.volume
         self.update()
+
+    def follow(self, value: int) -> None:
+        if value != self.target:
+            self.target = value
+            self.update()
 
     def corners(self) -> tuple[QPoint, QPoint]:
         """Where the top left and the bottom right buttons stand."""
@@ -181,9 +184,16 @@ class Pendulum(Gadget):
 
 # ----- hide and seek -----
 
-HIDE_MOVE_MS = 2600  # how often the slider moves to a new place
-HIDE_SLIDER_W = 190
 HIDE_SLIDER_H = 30
+HIDE_ROWS = 3
+HIDE_ROW_H = 58
+HIDE_TAB_W = 64  # what stays of a card once it is slid aside
+HIDE_OPEN_SECONDS = 4.0  # an open card slides back after this long untouched
+HIDE_BACK_SECONDS = 1.2  # and this long after a level was picked
+HIDE_MOVE_SECONDS = 7.0  # with every card shut, the slider moves to another one this often
+HIDE_GIGGLE_EVERY = 2.5  # the card it hides behind shakes now and then
+HIDE_GIGGLE_SECONDS = 0.45
+HIDE_SLIDE_STEP = 0.18  # a card's slide per frame (of the whole way)
 
 
 class SneakySlider(QWidget):
@@ -193,7 +203,7 @@ class SneakySlider(QWidget):
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self.setFixedSize(HIDE_SLIDER_W, HIDE_SLIDER_H)
+        self.setFixedSize(190, HIDE_SLIDER_H)
         self.value = 50
         self.dragging = False
         self.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -222,110 +232,228 @@ class SneakySlider(QWidget):
     def paintEvent(self, event: QPaintEvent) -> None:
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        middle = self.height() / 2
-        p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(theme.BORDER))
-        p.drawRoundedRect(QRectF(12, middle - 4, self.width() - 24, 8), 4, 4)
-        p.setBrush(QColor(theme.ACCENT))
-        p.drawRoundedRect(QRectF(12, middle - 4, self.knob_x() - 12, 8), 4, 4)
-        p.setBrush(QColor(theme.TEXT))
-        p.drawEllipse(QPointF(self.knob_x(), middle), 10, 10)
+        _draw_slider(p, QRectF(self.rect()), self.value)
         p.end()
 
 
+def _draw_slider(p: QPainter, rect: QRectF, value: int) -> None:
+    """A slider's track, its filled part and the knob, across `rect`."""
+    middle = rect.center().y()
+    left, width = rect.left() + 12, rect.width() - 24
+    knob = left + width * value / 100
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(theme.BORDER))
+    p.drawRoundedRect(QRectF(left, middle - 4, width, 8), 4, 4)
+    p.setBrush(QColor(theme.ACCENT))
+    p.drawRoundedRect(QRectF(left, middle - 4, knob - left, 8), 4, 4)
+    p.setBrush(QColor(theme.TEXT))
+    p.drawEllipse(QPointF(knob, middle), 10, 10)
+
+
 class HideAndSeek(Gadget):
-    """The slider wanders under the rest of the window, and a "drag here" hint sits on it."""
+    """The slider hides behind one of three cards; a click slides a card aside to look.
+
+    The card it hides behind giggles (shakes a little) now and then. While a card is open the
+    slider stays put and works as usual; once it is shut again the slider may move on.
+    """
 
     NAME = "hide"
 
-    def __init__(self, seed: int | None = None) -> None:
+    def __init__(
+        self, seed: int | None = None, clock: Callable[[], float] = time.monotonic
+    ) -> None:
         super().__init__()
         self.random = random.Random(seed)
-        self.slider = SneakySlider(self)
-        self.slider.picked.connect(self._picked)
-        # the rest of the window it hides under
-        self.covers: list[QLabel] = []
-        for text, rect in (
-            (t("📢 Advertisement"), (0, 0, 170, 120)),
-            (t("⚙ Settings you will never need"), (250, 110, 210, 120)),
-            (t("📋 Terms of use"), (150, 70, 120, 70)),
-        ):
-            cover = QLabel(text, self)
-            cover.setWordWrap(True)
-            cover.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            cover.setGeometry(*rect)
-            cover.setStyleSheet(
-                f"background: {theme.BG_CARD}; color: {theme.MUTED};"
-                f" border: 1px solid {theme.BORDER}; border-radius: 10px;"
-                " font-size: 13px; padding: 6px;"
-            )
-            self.covers.append(cover)
-        self.tip = QLabel("👇 " + t("Drag here"), self)
-        self.tip.setObjectName("labTip")
-        self.tip.setStyleSheet(
-            f"background: {theme.ACCENT}; color: #ffffff; border-radius: 9px; font-size: 13px;"
-            " font-weight: 700; padding: 4px 10px;"
-        )
-        self.tip.adjustSize()
-        self._move = QPropertyAnimation(self.slider, b"pos", self)
-        self._move.setDuration(900)
-        self._move.setEasingCurve(QEasingCurve.Type.InOutCubic)
-        self._move.valueChanged.connect(self._follow)
-        self._timer = QTimer(self)
-        self._timer.setInterval(HIDE_MOVE_MS)
-        self._timer.timeout.connect(self.wander)
-        self._follow_timer = QTimer(self)
-        self._follow_timer.setInterval(FRAME_MS)
-        self._follow_timer.timeout.connect(self._follow)
-        self.slider.move(140, 100)
-        for cover in self.covers:
-            cover.raise_()
-        self.tip.raise_()
-        self._follow()
+        self.clock = clock
+        self.covers = [
+            t("📢 Advertisement"),
+            t("⚙ Settings you will never need"),
+            t("📋 Terms of use"),
+        ]
+        self.hidden_in = self.random.randrange(HIDE_ROWS)
+        self.slid = [0.0] * HIDE_ROWS  # how far each card is slid aside, 0 (shut) to 1
+        self.open_row: int | None = None
+        self.close_at = 0.0
+        self.moved_at = self.clock()
+        self.dragging = False
+        self.value = 50
+        self.setMouseTracking(True)
+        self._frame = QTimer(self)
+        self._frame.setInterval(FRAME_MS)
+        self._frame.timeout.connect(self.tick)
 
     def hint(self) -> str:
-        return t("The volume slider is here somewhere. The hint shows where to drag it.")
+        return t(
+            "The slider hides behind one of the cards. Click a card to look behind it: the one "
+            "that giggles is a good guess."
+        )
 
     def started(self) -> None:
-        self.slider.value = self.volume
-        self._timer.start()
-        self._follow_timer.start()
-        self._follow()
+        self.value = self.volume
+        self.moved_at = self.clock()
+        self._frame.start()
 
     def stopped(self) -> None:
-        self._timer.stop()
-        self._follow_timer.stop()
-        self._move.stop()
+        self._frame.stop()
+        self.dragging = False
+
+    # where things are
+
+    def row_rect(self, row: int) -> QRectF:
+        top = (GADGET_H - HIDE_ROWS * HIDE_ROW_H - (HIDE_ROWS - 1) * 12) / 2
+        return QRectF(20, top + row * (HIDE_ROW_H + 12), GADGET_W - 40, HIDE_ROW_H)
+
+    def track_rect(self, row: int) -> QRectF:
+        """The slider's place in a row: clear of the tab left by the slid card."""
+        rect = self.row_rect(row)
+        return QRectF(
+            rect.left() + 8,
+            rect.center().y() - HIDE_SLIDER_H / 2,
+            rect.width() - HIDE_TAB_W - 20,
+            HIDE_SLIDER_H,
+        )
+
+    def cover_rect(self, row: int) -> QRectF:
+        """The card: slid aside it shrinks to a tab at the row's right end."""
+        rect = self.row_rect(row)
+        shift = self.slid[row] * (rect.width() - HIDE_TAB_W)
+        return rect.adjusted(shift, 0, 0, 0).translated(self._giggle(row), 0)
+
+    def knob_center(self) -> QPointF:
+        track = self.track_rect(self.hidden_in)
+        return QPointF(
+            track.left() + 12 + (track.width() - 24) * self.value / 100, track.center().y()
+        )
+
+    def found(self) -> bool:
+        """Whether the slider can be reached: its card is slid all the way aside."""
+        return self.open_row == self.hidden_in and self.slid[self.hidden_in] >= 0.99
+
+    def row_at(self, point: QPointF) -> int | None:
+        for row in range(HIDE_ROWS):
+            if self.row_rect(row).adjusted(0, -6, 0, 6).contains(point):
+                return row
+        return None
+
+    def _giggle(self, row: int) -> float:
+        if row != self.hidden_in or self.open_row is not None:
+            return 0.0
+        phase = (self.clock() - self.moved_at) % HIDE_GIGGLE_EVERY
+        if phase > HIDE_GIGGLE_SECONDS:
+            return 0.0
+        return 4.0 * math.sin(phase / HIDE_GIGGLE_SECONDS * math.pi * 6)
+
+    # what happens
+
+    def look(self, row: int) -> None:
+        """Slide card `row` aside (the open one, if another, slides back)."""
+        if self.open_row == row:
+            self.shut()
+            return
+        self.open_row = row
+        self.close_at = self.clock() + HIDE_OPEN_SECONDS
+        if row != self.hidden_in:
+            self.said.emit(t("Nobody here 🙈"))
+
+    def shut(self) -> None:
+        self.open_row = None
+        self.dragging = False
 
     def wander(self) -> None:
-        """Glide to another place, mostly under something."""
-        if self.slider.dragging:
+        """Move behind another card (only while every card is shut)."""
+        if self.open_row is not None or any(self.slid):
             return
-        x = self.random.randint(0, GADGET_W - HIDE_SLIDER_W)
-        y = self.random.randint(0, GADGET_H - HIDE_SLIDER_H)
-        self._move.stop()
-        self._move.setStartValue(self.slider.pos())
-        self._move.setEndValue(QPoint(x, y))
-        self._move.start()
+        self.hidden_in = self.random.choice([r for r in range(HIDE_ROWS) if r != self.hidden_in])
+        self.moved_at = self.clock()
 
-    def tip_rect(self) -> QRectF:
-        return QRectF(self.tip.geometry())
+    def tick(self) -> None:
+        now = self.clock()
+        if self.open_row is not None and not self.dragging and now >= self.close_at:
+            self.shut()
+        for row in range(HIDE_ROWS):
+            goal = 1.0 if row == self.open_row else 0.0
+            step = HIDE_SLIDE_STEP if goal > self.slid[row] else -HIDE_SLIDE_STEP
+            if self.slid[row] != goal:
+                self.slid[row] = max(0.0, min(1.0, self.slid[row] + step))
+                if abs(self.slid[row] - goal) < HIDE_SLIDE_STEP / 2:
+                    self.slid[row] = goal
+        if now - self.moved_at >= HIDE_MOVE_SECONDS:
+            if self.open_row is None and not any(self.slid):
+                self.wander()
+            else:
+                self.moved_at = now - HIDE_MOVE_SECONDS / 2  # try again a bit later
+        self.update()
 
-    def knob_rect(self) -> QRectF:
-        """The slider's knob, in this widget's coordinates."""
-        center = QPointF(self.slider.pos()) + QPointF(self.slider.knob_x(), HIDE_SLIDER_H / 2)
-        return QRectF(center.x() - 10, center.y() - 10, 20, 20)
+    def _value_at(self, x: float) -> int:
+        track = self.track_rect(self.hidden_in)
+        return max(0, min(100, round((x - track.left() - 12) / (track.width() - 24) * 100)))
 
-    def _follow(self, *_args: object) -> None:
-        """The hint sits right on the knob, so the knob itself can't be seen or caught."""
-        knob = self.knob_rect().center()
-        size = self.tip.size()
-        self.tip.move(round(knob.x() - size.width() / 2), round(knob.y() - size.height() / 2))
-        self.slider.update()
+    # the mouse
 
-    def _picked(self, value: int) -> None:
-        self.said.emit(t("Found it: {value}%", value=value))
-        self._want(value)
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            return
+        point = event.position()
+        if self.found() and self.track_rect(self.hidden_in).adjusted(0, -8, 0, 8).contains(point):
+            self.dragging = True
+            self.value = self._value_at(point.x())
+            self.update()
+            return
+        row = self.row_at(point)
+        if row is not None:
+            self.look(row)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self.dragging:
+            self.value = self._value_at(event.position().x())
+            self.update()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if not self.dragging:
+            return
+        self.dragging = False
+        self.close_at = self.clock() + HIDE_BACK_SECONDS
+        self.said.emit(t("Found it: {value}%", value=self.value))
+        self._want(self.value)
+
+    # drawing
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setClipRect(QRectF(self.rect()))
+        font = QFont(self.font())
+        font.setPixelSize(13)
+        for row in range(HIDE_ROWS):
+            rect = self.row_rect(row)
+            # behind the card: the slider, or nothing much
+            p.setPen(QPen(QColor(theme.BORDER), 1, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(theme.BG_INPUT))
+            p.drawRoundedRect(rect, 10, 10)
+            if row == self.hidden_in:
+                _draw_slider(p, self.track_rect(row), self.value)
+            elif self.slid[row] > 0:
+                p.setFont(font)
+                p.setPen(QColor(theme.MUTED))
+                p.drawText(self.track_rect(row), Qt.AlignmentFlag.AlignCenter, "🕸")
+            # the card
+            cover = self.cover_rect(row)
+            p.setPen(QPen(QColor(theme.ACCENT if self.open_row == row else theme.BORDER), 1.5))
+            p.setBrush(QColor(theme.BG_CARD))
+            p.drawRoundedRect(cover, 10, 10)
+            p.setFont(font)
+            p.setPen(QColor(theme.MUTED))
+            if self.slid[row] > 0.5:
+                p.drawText(
+                    QRectF(cover.left(), cover.top(), HIDE_TAB_W, cover.height()),
+                    Qt.AlignmentFlag.AlignCenter,
+                    "◀",
+                )
+            else:
+                p.drawText(
+                    cover.adjusted(12, 0, -12, 0), Qt.AlignmentFlag.AlignCenter, self.covers[row]
+                )
+        p.end()
 
 
 # ----- the helper -----
@@ -478,6 +606,13 @@ class Checkboxes(Gadget):
         if self._apply.isActive():
             self._apply.stop()
             self.apply()
+
+    def follow(self, value: int) -> None:
+        # not while boxes are being ticked (their count is sent a moment later)
+        if self._apply.isActive() or self._drag is not None or self.count == value:
+            return
+        self.ticked = [index < value for index in range(BOXES)]
+        self.update()
 
     def box_rect(self, index: int) -> QRectF:
         row, column = divmod(index, 20)

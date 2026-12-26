@@ -12,6 +12,9 @@ from PySide6.QtGui import (
     QAction,
     QCloseEvent,
     QDesktopServices,
+    QDragEnterEvent,
+    QDragMoveEvent,
+    QDropEvent,
     QGuiApplication,
     QIcon,
 )
@@ -71,6 +74,7 @@ from .pages import (
     SettingsPage,
     TransferPage,
 )
+from .playback import link_in
 from .setup import SetupDialog
 from .side import HostCard, NavButton, Sidebar, section_label
 from .widgets import LanguageSwitch, ResultState, WindowFit, art_label, brand_plate, button
@@ -132,6 +136,7 @@ class MainWindow(QMainWindow):
             experiment.set_favorite(loaded.experiment_favorite)
         # Each layout has its own usual, smallest and largest window size.
         self._fit = WindowFit(self, "main", lambda: getattr(self, "bot_page", None))
+        self.setAcceptDrops(True)  # a link dragged from a browser goes into the queue
         self._fit.apply(resize=True)
         self._build()
         QGuiApplication.styleHints().colorSchemeChanged.connect(self._system_look_changed)
@@ -1387,6 +1392,23 @@ class MainWindow(QMainWindow):
             QSystemTrayIcon.ActivationReason.DoubleClick,
         ):
             self.show_window()
+
+    # ----- a link dragged onto the window -----
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dragMoveEvent(self, event: QDragMoveEvent) -> None:
+        if link_in(event.mimeData()) is not None:
+            event.acceptProposedAction()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        """Anywhere on the window: the link goes into the queue, and the Bot page shows it."""
+        if (link := link_in(event.mimeData())) is not None:
+            event.acceptProposedAction()
+            self._select_page(self.pages.indexOf(self.bot_page))
+            self.bot_page.playback.add_link(link)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self._quitting or not self.runner.running:
