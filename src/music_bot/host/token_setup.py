@@ -104,7 +104,15 @@ def invite_url(bot_id: int) -> str:
     """The link that adds the bot to a server with exactly the permissions it needs."""
     import discord  # a heavy import: keep the window quick to open
 
+    # Reactions and the message history: the bot answers a link it was sent on a server with
+    # a reaction (or a reply, with chat posts on), and Discord wants both rights for that.
     permissions = discord.Permissions(
-        view_channel=True, send_messages=True, embed_links=True, connect=True, speak=True
+        view_channel=True,
+        send_messages=True,
+        embed_links=True,
+        add_reactions=True,
+        read_message_history=True,
+        connect=True,
+        speak=True,
     )
     return discord.utils.oauth_url(bot_id, permissions=permissions, scopes=_INVITE_SCOPES)

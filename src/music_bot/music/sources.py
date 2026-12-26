@@ -13,6 +13,7 @@ from yt_dlp.utils import DownloadError
 from ..core.config import Settings
 from ..core.i18n import t
 from ..host.youtube_cookies import SAVED_COOKIES_FILE, CookieError, Protect, load_text
+from . import spotify
 from .errors import TrackError
 from .tracks import StreamInfo, Track
 
@@ -195,17 +196,14 @@ class TrackResolver:
         if self._cookies_text is None and settings.cookies_file is not None:
             self._options["cookiefile"] = str(settings.cookies_file)
         self._pending: dict[Track, asyncio.Task[StreamInfo]] = {}
+        self._playlist_size = settings.max_playlist_size
+        self._spotify_fetch: spotify.Fetch = spotify.fetch_page
 
     async def search(self, query: str, requester_id: int) -> list[Track]:
         """Find tracks for a search query, a track URL or a playlist URL."""
         query = query.strip()
-        if "open.spotify.com" in query or query.startswith("spotify:"):
-            raise TrackError(
-                t(
-                    "Spotify links are not supported: Spotify does not provide audio. Type "
-                    "the track name, and the bot will find it on YouTube."
-                )
-            )
+        if spotify.is_link(query):
+            return await self._spotify(query, requester_id)
         url_given = is_url(query)
         # Playlists are listed flat (each track is resolved when its turn comes), while a text
         # search fully extracts its single result, so it can start playing right away.
@@ -227,9 +225,33 @@ class TrackResolver:
             )
         return tracks
 
+    async def _spotify(self, link: str, requester_id: int) -> list[Track]:
+        """A Spotify track, album or playlist: its names now, its sound from YouTube later."""
+        try:
+            async with asyncio.timeout(EXTRACT_TIMEOUT):
+                found = await asyncio.to_thread(
+                    spotify.look_up, link, fetch=self._spotify_fetch, limit=self._playlist_size
+                )
+        except TimeoutError as e:
+            raise TrackError(t("The source takes too long to respond, please try again.")) from e
+        log.info("Spotify %s: %d track(s)", link, len(found))
+        return [
+            Track(
+                title=item.title,
+                url=item.url,
+                requester_id=requester_id,
+                duration=item.duration,
+                uploader=item.artist or None,
+                thumbnail=item.thumbnail,
+            )
+            for item in found
+        ]
+
     async def find_options(self, query: str, requester_id: int, limit: int = 5) -> list[Track]:
         """Several search results to choose from; their streams are resolved when they play."""
         query = query.strip()
+        if spotify.is_link(query):
+            return (await self._spotify(query, requester_id))[:limit]
         info = await self._extract(f"ytsearch{limit}:{query}", flat=True)
         tracks = [
             track
@@ -259,6 +281,8 @@ class TrackResolver:
         return await asyncio.shield(task)
 
     async def _resolve(self, track: Track) -> StreamInfo:
+        if spotify.is_link(track.url):
+            return await self._resolve_spotify(track)
         info = await self._extract(track.url, flat=False)
         if info.get("_type") in _PLAYLIST_TYPES:
             raise TrackError(t("The link is a playlist or a channel, not a track."))
@@ -270,6 +294,29 @@ class TrackResolver:
             track.uploader = full.uploader or track.uploader
             track.thumbnail = full.thumbnail or track.thumbnail
             track.is_live = full.is_live
+        track.set_stream(stream)
+        return stream
+
+    async def _resolve_spotify(self, track: Track) -> StreamInfo:
+        """A Spotify track plays from YouTube: the best match for its artist and title."""
+        name = f"{track.uploader} - {track.title}" if track.uploader else track.title
+        if not track.title or track.title == track.url:
+            # Kept by an older window with no name: read it from Spotify first.
+            found = await asyncio.to_thread(spotify.look_up, track.url, fetch=self._spotify_fetch)
+            track.title, track.uploader = found[0].title, found[0].artist or track.uploader
+            name = found[0].search
+        info = await self._extract(f"ytsearch1:{name}", flat=False)
+        entries = [entry for entry in info.get("entries") or [] if isinstance(entry, dict)]
+        if not entries:
+            raise TrackError(t("This Spotify track was not found on YouTube."))
+        best = cast(dict[str, Any], entries[0])
+        stream = stream_from_info(best)
+        # The names stay Spotify's. The length is the video's: that is what plays (a video
+        # can be longer than the song, and the progress bar and seeking follow the sound).
+        if duration := _duration(best.get("duration")):
+            track.duration = duration
+        track.thumbnail = track.thumbnail or _thumbnail(best)
+        track.is_live = False
         track.set_stream(stream)
         return stream
 

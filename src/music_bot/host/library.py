@@ -58,7 +58,12 @@ class Library:
     def load(self) -> None:
         try:
             data: object = json.loads(self.path.read_text(encoding="utf-8"))
-        except OSError, ValueError:
+        except OSError:
+            data = {}
+        except ValueError:
+            # A broken file (edited by hand, a disk error) would be overwritten by the next
+            # save and the saved playlists lost with it: keep it beside, under another name.
+            self._set_aside()
             data = {}
         if not isinstance(data, dict):
             data = {}
@@ -75,6 +80,11 @@ class Library:
             if name and tracks:
                 self.playlists.append(Playlist(name, tracks))
         del self.playlists[PLAYLISTS_LIMIT:]
+
+    def _set_aside(self) -> None:
+        broken = self.path.with_name(f"{self.path.name}.broken-{time.strftime('%Y%m%d-%H%M%S')}")
+        with contextlib.suppress(OSError):
+            os.replace(self.path, broken)
 
     def save(self) -> None:
         data = {

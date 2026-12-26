@@ -30,7 +30,11 @@ Action = Literal[
     "search",  # query; the reply lists what was found
     "shuffle",  # the tracks waiting in a random order
     "queue",  # the reply lists the current track and the whole queue (the state has its start)
+    "loop",  # query: what to repeat, "off", "track" or "queue" (as /loop in Discord)
+    "clear",  # the tracks waiting are taken out of the queue; the current one plays on
 ]
+# What /loop and the window's repeat button can set.
+LOOP_MODES = ("off", "track", "queue")
 ACTIONS: frozenset[str] = frozenset(get_args(Action))
 
 # A Discord username is at most 32 characters; the window's name is kept short too.
@@ -110,6 +114,7 @@ class RemoteState:
     # The last track that was skipped (it could not be played) and why, and when (time.time()).
     problem: str = ""
     problem_at: float = 0.0
+    loop: str = "off"  # what repeats: "off", "track" or "queue" (LOOP_MODES)
 
     def is_fresh(self, now: float | None = None) -> bool:
         return (now if now is not None else time.time()) - self.updated < STATE_STALE_SECONDS
@@ -229,6 +234,7 @@ def _state_from(data: dict[str, Any]) -> RemoteState:
         queue=tracks_from(data.get("queue")),
         problem=str(data.get("problem", ""))[:500],
         problem_at=float(data.get("problem_at", 0.0)),
+        loop=loop if (loop := str(data.get("loop", "off"))) in LOOP_MODES else "off",
     )
 
 

@@ -130,6 +130,9 @@ class GuildPlayer:
         self._stop_requested = False
         self._previous_requested = False
         self._seek_target: float | None = None
+        # A seek (or a lost connection) restarts FFmpeg while paused: the new sound starts
+        # paused too, not playing by itself.
+        self._stay_paused = False
         # Set by skip, stop, previous and "play now": ends the waits while a track loads.
         self._interrupt = asyncio.Event()
         self.volume = max(0.0, min(volume, 1.0))
@@ -152,13 +155,17 @@ class GuildPlayer:
         # Waits for discord.py to bring the voice connection back (see on_voice_lost).
         self._voice_watch: asyncio.Task[None] | None = None
         self._closed = False
+        # Leaving has begun (a goodbye line may still be on its way): new tracks must not go
+        # into a queue that nobody will play.
+        self._leaving = False
         self._task = asyncio.create_task(self._run(), name=f"music-player:{self.guild.id}")
 
     # ----- state -----
 
     @property
     def closed(self) -> bool:
-        return self._closed
+        """Closed, or closing: nothing new goes into this player."""
+        return self._closed or self._leaving
 
     @property
     def is_busy(self) -> bool:
@@ -291,6 +298,7 @@ class GuildPlayer:
             return False
         limit = max(0.0, float(track.duration or 0) - 1.0)
         self._seek_target = max(0.0, min(float(seconds), limit))
+        self._stay_paused = self._stay_paused or self.voice.is_paused()
         self.voice.stop()
         return True
 
@@ -331,7 +339,11 @@ class GuildPlayer:
     def on_voice_members_changed(self) -> None:
         """Leave after a delay when no people are left in the voice channel."""
         channel = self.voice.channel
-        has_listeners = channel is not None and any(not member.bot for member in channel.members)
+        if channel is None:
+            # Out of the channel for a moment (discord.py reconnecting): nobody "left" it, and
+            # on_voice_lost decides whether the bot comes back.
+            return
+        has_listeners = any(not member.bot for member in channel.members)
         if has_listeners:
             if self._alone_task is not None:
                 self._alone_task.cancel()
@@ -375,6 +387,7 @@ class GuildPlayer:
         """Stop playback, disconnect from voice and forget this player."""
         if self._closed:
             return
+        self._leaving = True
         if self._alone_task is asyncio.current_task():
             self._alone_task = None  # closing from the alone timer: cleanup must not cancel it
         if reason:
@@ -400,6 +413,7 @@ class GuildPlayer:
                 try:
                     track = await asyncio.wait_for(self.queue.get(), timeout=idle_timeout)
                 except TimeoutError:
+                    self._leaving = True
                     await self._announce(
                         t(
                             "💤 The queue has been empty for a while, the bot is leaving the voice "
@@ -441,6 +455,7 @@ class GuildPlayer:
         self._skip_requested = self._stop_requested = self._previous_requested = False
         self._interrupt.clear()
         self._seek_target = None
+        self._stay_paused = False
         self._play_started = None
         self._position_base = 0.0
         failed = False
@@ -491,6 +506,8 @@ class GuildPlayer:
                         track.url,
                         resume_at,
                     )
+                    # paused by someone (not only by the drop): it comes back paused
+                    self._stay_paused = self._paused_at is not None and not self._voice_paused
                     if not await self._wait_until_connected():
                         break  # the player closes: see _watch_voice and _run
                     offset = resume_at
@@ -600,6 +617,10 @@ class GuildPlayer:
         await self._wait_for_encryption()
         if self._skip_requested or self._stop_requested or self._previous_requested:
             return None
+        if self._seek_target is not None:
+            # Moved while waiting for the voice encryption: start right there (the whole track
+            # used to play from the old place first, and only then jump).
+            offset, self._seek_target = self._seek_target, None
         try:
             source = build_audio_source(stream, self._ffmpeg, offset=offset, volume=self.volume)
         except discord.ClientException as e:  # e.g. the ffmpeg executable is missing
@@ -622,6 +643,10 @@ class GuildPlayer:
         self._source = source
         self._position_base, self._play_started = offset, time.monotonic()
         self._paused_at, self._paused_total, self._voice_paused = None, 0.0, False
+        if self._stay_paused:
+            self._stay_paused = False
+            self.voice.pause()
+            self._paused_at = self._play_started
         if self._np_message is None:
             await self._send_now_playing(track)
         self._schedule_prefetch()

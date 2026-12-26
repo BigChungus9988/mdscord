@@ -346,6 +346,24 @@ class MusicCog(commands.Cog):
         await self._reply(interaction, t("🔁 Repeat: {label}", label=player.loop_mode.label))
         await player.refresh_now_playing()
 
+    @app_commands.command(name="volume", description="Show or change the volume")
+    @app_commands.describe(percent="The new volume, from 0 to 100")
+    @app_commands.guild_only()
+    async def volume_command(  # not "volume": that is the volume kept for a new player
+        self,
+        interaction: discord.Interaction,
+        percent: app_commands.Range[int, 0, 100] | None = None,
+    ) -> None:
+        if percent is None:
+            player = self._player(interaction, listener=False)
+            await self._reply(
+                interaction, t("🔊 Volume: {percent}%", percent=round(player.volume * 100))
+            )
+            return
+        player = self._player(interaction)
+        self.volume = player.set_volume(percent / 100)  # the window's slider follows it
+        await self._reply(interaction, t("🔊 Volume: {percent}%", percent=percent))
+
     @app_commands.command(name="leave", description="Make the bot leave the voice channel")
     @app_commands.guild_only()
     async def leave(self, interaction: discord.Interaction) -> None:
@@ -389,6 +407,7 @@ class MusicCog(commands.Cog):
             if player is not None and player.last_problem
             else 0.0,
             can_seek=player is not None and player.can_seek(),
+            loop=player.loop_mode.value if player is not None else LoopMode.OFF.value,
             volume=round((player.volume if player is not None else self.volume) * 100),
             queue=tuple(track_info(track) for track in player.queue.snapshot()[:QUEUE_LIMIT])
             if player is not None
@@ -425,6 +444,18 @@ class MusicCog(commands.Cog):
                 position=player.queue.find(track.id, to) + 1,
                 title=track.title,
             )
+        if request.action == "loop":
+            try:
+                player.loop_mode = LoopMode(request.query)
+            except ValueError:
+                raise MusicError(t("Unknown repeat mode.")) from None
+            await player.refresh_now_playing()
+            return t("Repeat: {label}", label=player.loop_mode.label)
+        if request.action == "clear":
+            count = player.queue.clear()
+            if not count:
+                raise MusicError(t("The queue is already empty."))
+            return t("Queue cleared, tracks removed: {count}", count=count)
         if request.action == "shuffle":
             if len(player.queue) < 2:
                 raise MusicError(t("Too few tracks in the queue to shuffle."))
@@ -528,6 +559,9 @@ class MusicCog(commands.Cog):
         if not tracks:
             raise problems[0]
         sign(tracks, message.author.name)
+        # Finding the tracks takes a while: the player may have left meanwhile (the queue was
+        # empty too long, everyone left). Look again, or the tracks go into a closed player.
+        player, channel = self._target_for(message)
         if player is None:
             if channel is None:  # _target_for raises before this
                 raise MusicError(t("Join a voice channel first."))
@@ -637,18 +671,22 @@ class MusicCog(commands.Cog):
     async def _remote_play(self, request: RemoteRequest) -> str:
         if not request.tracks and not request.query.strip():
             raise MusicError(t("Paste a link or type a song name."))
+        if self.active_player() is None and not isinstance(
+            self.bot.get_channel(request.channel_id), discord.VoiceChannel
+        ):
+            raise MusicError(t("Pick a voice channel for the bot."))  # before searching in vain
+        tracks = await self._remote_tracks(request)
+        # Finding the tracks takes a while: the player may have left meanwhile. Look again, or
+        # the tracks go into a closed player.
         player = self.active_player()
         if player is None:
             channel = self.bot.get_channel(request.channel_id)
             if not isinstance(channel, discord.VoiceChannel):
                 raise MusicError(t("Pick a voice channel for the bot."))
-            tracks = await self._remote_tracks(request)
             player = await self._connect(channel.guild, channel)
             can_write = channel.permissions_for(channel.guild.me).send_messages
             if player.text_channel is None and can_write:
                 player.text_channel = channel  # the chat of the voice channel itself
-        else:
-            tracks = await self._remote_tracks(request)
 
         started = not player.is_busy
         play_now = request.action == "play_now"
@@ -718,5 +756,7 @@ class MusicCog(commands.Cog):
             else:
                 player.on_voice_members_changed()  # moved to another channel
             return
-        if player.voice.channel in (before.channel, after.channel):
+        channel = player.voice.channel
+        # (with no channel of its own for a moment, someone joining from nowhere is no news)
+        if channel is not None and channel in (before.channel, after.channel):
             player.on_voice_members_changed()
